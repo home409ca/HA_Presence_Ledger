@@ -1,5 +1,10 @@
 # Historia zmian
 
+## 0.1.4
+
+- Lista wybranych osób z miesięczną frekwencją i saldem.
+- Własny nagłówek i niezależna widoczność elementów karty w edytorze.
+
 ## 0.1.3
 
 - Ręczna deklaracja dnia pracy lub opieki bez godzin. Cofnięcie przywraca wcześniejszą korektę.

@@ -1,10 +1,23 @@
 # HA Presence Ledger
 
-**0.1.3 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+**0.1.4 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
 
 Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
 
 **Stan weryfikacji.** Testy lokalne objęły silnik, bazę i widoki w przeglądarce z symulowanym hostem. Instalacja HACS, prawdziwy Config Flow, panel w frontendzie HA i logi serwera wymagają próby na osobnej instancji. Zobacz [audyt](AUDYT.md).
+
+## Lista osób
+
+W edytorze karty wybierz **Widok → Lista osób** i zaznacz osoby. Kliknięcie wiersza rozwija szczegóły. Ułamek pokazuje obecność w zaplanowanych dniach miesiąca. Dni poza planem są pokazane oddzielnie. Saldo sumuje rozliczone minuty tego miesiąca bez przeniesienia. Znak plus oznacza nadwyżkę, minus czas do odrobienia. Kreska oznacza brak rozliczenia. Dzieci mają frekwencję bez salda godzin.
+
+Wpisz własny nagłówek lub wyłącz go. Oddzielne opcje sterują przyciskiem Odśwież, zakładkami, wyborem zakresu i ostatnimi pobytami. W widoku listy są domyślnie ukryte. Włączenie zakresu pozwala wybrać miesiąc. Bez wyboru osób w YAML lista pokazuje wszystkich, a pusta tablica nikogo.
+
+```yaml
+type: custom:presence-ledger-card
+view: list
+people: [person.anna, person.wojtek]
+title: Praca
+```
 
 ## Obecność bez godzin
 
@@ -32,7 +45,7 @@ Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwi�
 3. Wybierz osoby oraz retencję. Dla każdej osoby wybierz strefy i ewentualne trackery. Bez wyboru trackera źródłem jest sama encja osoby. Każdej strefie przypisz typ. Jedna instancja obsługuje wszystkich.
 4. Odśwież przeglądarkę. Otwórz **HA Presence Ledger → Ustawienia**. Rozwiń osobę. Wprowadź godziny w formacie `07:00-15:00`. Puste pole oznacza dzień bez planu. Grafik początkowy to 07–15 od poniedziałku do piątku. Zapisz każdą sekcję osobno.
 5. Przy opiece najpierw przypisz dorosłym tę samą strefę typu **Opieka**. Potem wybierz **Dodaj dziecko bez trackera**, zaznacz opiekunów, ustaw okna czasowe i zapisz.
-6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.1.3` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
+6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.1.4` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
 
 Panel i karta wymagają konta administratora. Nie nadawaj tego uprawnienia wyłącznie w celu pokazania karty na wspólnym tablecie. Sensor zbiorczy sygnalizuje niedostępne źródło lub strefę bez nazw osób.
 
