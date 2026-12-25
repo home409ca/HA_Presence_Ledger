@@ -1,0 +1,203 @@
+"""Estimates calculated exclusively on the server."""
+import json
+from datetime import date, timedelta
+from .models import local, instant, DAY, span
+from .storage import load
+
+
+def bounds(day, plan):
+    a,b = span(plan)
+    return instant(day,a), instant(day+DAY if b<a else day,b)
+
+
+def period(day,p):
+    if p["period"] == "month":
+        return day.replace(day=1)
+    if p["period"] == "week":
+        return day - timedelta(days=day.weekday())
+    return day - timedelta(days=(day-date.fromisoformat(p["anchor"])).days % p["length"])
+
+
+def work(day,p,visits,change,previous=""):
+    plan = change.get("plan",p["schedule"][day.weekday()])
+    left,right = instant(day),instant(day+DAY)
+    if previous:
+        left = max(left,bounds(day-DAY,previous)[1])
+    start,end = bounds(day,plan) if plan else (left,left)
+    right = max(right,end)
+    segments = []
+    uncertain = False
+    for v in visits:
+        if v["kind"] != "work" or v["start"] >= right:
+            continue
+        if not v["end"]:
+            uncertain |= v["start"] >= left or v["quality"] != "interrupted"
+            continue
+        if v["end"] > left:
+            a,b = max(left,v["start"]),min(right,v["end"])
+            if segments and a <= segments[-1][1]:
+                segments[-1][1] = max(segments[-1][1],b)
+            else:
+                segments.append([a,b])
+    raw = sum(b-a for a,b in segments)//60
+    norm = max(0,(end-start)//60-p["pause"])
+    credit = max(0,raw-p["pause"])
+    first,last = (segments[0][0],segments[-1][1]) if segments else (None,None)
+    shift = (first-start)//60 if first and plan else None
+    tol = p["tolerance"]
+    if uncertain:
+        status = "incomplete"
+    elif not segments:
+        status = "missing" if plan else "off"
+    elif plan and (abs(credit-norm)<=tol or
+            (abs(shift)<=tol and abs(last-end)<=tol*60 and (last-first)//60-raw<=tol)):
+        credit = norm
+        status = "shift" if abs(shift)>tol else "standard"
+    else:
+        status = "short" if credit < norm else "long"
+    status = change.get("status") or status
+    credit = change.get("credit",credit)
+    delta = credit-norm
+    if status in ("missing","incomplete","review"):
+        delta = None
+    elif status in ("off","leave","sick","holiday","absent","other") and not p["count_absence"]:
+        delta = 0
+    needs = status in ("incomplete","review","missing") or (p["approve"] and not change.get("approved") and bool(plan or segments))
+    return dict(day=str(day),plan=plan,first=first,last=last,raw=raw,credit=credit,
+                norm=norm,shift=shift,delta=delta,status=status,review=needs,
+                posted=0 if needs else (delta or 0),note=change.get("note",""),manual=bool(change))
+
+
+def balance(rows,p):
+    last = None
+    plus = minus = 0
+    for r in rows:
+        key = period(date.fromisoformat(r["day"]),p)
+        if key != last and not p["carry"]:
+            plus = minus = 0
+        plus += max(0,r["posted"])
+        minus += min(0,r["posted"])
+        r.update(period=str(key),plus=plus,minus=minus,balance=plus+minus if p["compensate"] else None)
+        last = key
+
+
+def care(day,rule,visits,change,now):
+    row = dict(day=str(day),zone=rule["zone"],first=None,last=None,driver="",collector="",
+               status="missing",note=change.get("note",""),manual=bool(change))
+    if change:
+        row.update(change)
+    else:
+        until = 0
+        conflict = False
+        for v in visits:
+            if v["zone"] != rule["zone"] or v["person"] not in rule["parents"] or local(v["start"]).date()!=day:
+                continue
+            t = v["start"]
+            duration = ((v["end"] or now)-t)/60
+            if v["quality"] in ("review","interrupted") or duration > rule["max"]:
+                conflict = True
+                continue
+            if duration < rule["min"]:
+                continue
+            if t <= until:
+                conflict |= v["person"] not in (row["collector"] or row["driver"],)
+                until = max(until,(v["end"] or now)+rule["return"]*60)
+                continue
+            until = (v["end"] or now)+rule["return"]*60
+            clock = local(t).strftime("%H:%M")
+            matches = [k for k in ("drop","pick") if rule[k][:5]<=clock<=rule[k][6:]]
+            if matches == ["drop"] and not row["first"]:
+                row.update(first=t,driver=v["person"],status="incomplete")
+            elif matches == ["pick"] and row["first"] and not row["last"]:
+                row.update(last=t,collector=v["person"],status="inferred")
+            else:
+                conflict = True
+        if conflict:
+            row["status"]="review"
+    row["raw"] = (row["last"]-row["first"])//60 if row["last"] and row["first"] else None
+    return row
+
+
+def summarize(rows):
+    return dict(days=sum(bool(r["raw"]) for r in rows),
+                absences=sum(r["status"]=="absent" for r in rows),
+                raw=sum(r["raw"] or 0 for r in rows),
+                credit=sum(r.get("credit",0) for r in rows),
+                delta=sum(r.get("delta") or 0 for r in rows),
+                review=sum(r.get("review",False) for r in rows),
+                **{k:rows[-1].get(k) if rows else None for k in ("balance","plus","minus","period")})
+
+
+def report(db,c,begin,finish,now,person="",zone="",kind=""):
+    today = local(now).date()
+    lo,hi = instant(begin),instant(finish+DAY)
+    data = [dict(r) for r in db.execute("SELECT * FROM visits WHERE start < ? OR end IS NULL ORDER BY start",(hi+86400,))]
+    edits = {(k,d):json.loads(v) for k,d,v in db.execute("SELECT * FROM days WHERE day<=?",(str(finish),))}
+    result = dict(work=[],care=[],totals={},visits=[],active=[],days=[],edits={})
+
+    for v in data:
+        if person and v["person"]!=person:
+            continue
+        if not v["end"] and v["quality"]!="interrupted":
+            result["active"].append(v)
+        if v["start"]>=hi:
+            continue
+        if (zone and zone!=v["zone"]) or (kind and kind!=v["kind"]):
+            continue
+        if (v["end"] or (v["start"] if v["quality"]=="interrupted" else now)) < lo or v["end"]==lo:
+            continue
+        result["visits"].append(v)
+    day = begin
+    while day<=finish:
+        a,b = instant(day),instant(day+DAY)
+        result["days"].append(dict(day=str(day),weekday=day.weekday(),start=a,end=b))
+        day+=DAY
+    for k,p in c["people"].items():
+        if (person and k!=person) or ("work" not in p["zones"].values() and not any(v["person"]==k and v["kind"]=="work" for v in data)):
+            continue
+        rows=[]
+        own=[v for v in data if v["person"]==k and v["kind"]=="work"]
+        first = min([begin]+[local(v["start"]).date() for v in own]+[date.fromisoformat(d) for who,d in edits if who==k])
+        day = first if p["carry"] else period(begin,p)
+        day = max(day,first)
+        index=0
+        while day<=min(finish,today):
+            prev=day-DAY
+            prior=edits.get((k,str(prev)),{}).get("plan",p["schedule"][prev.weekday()])
+            while index<len(own) and (own[index]["end"] or now)<instant(day):
+                index+=1
+            near=[]
+            stop = instant(day+2*DAY)
+            for j in range(index,len(own)):
+                if own[j]["start"]>=stop:
+                    break
+                near.append(own[j])
+            try:
+                r=work(day,p,near,edits.get((k,str(day)),{}),prior)
+            except ValueError:
+                r=work(day,p,near,{"plan":"","status":"review","note":"Sprawdź godzinę zmiany czasu"})
+            rows.append(dict(person=k,**r))
+            day+=DAY
+        balance(rows,p)
+        visible=[r for r in rows if r["day"]>=str(begin)]
+        result["work"].extend(visible)
+        result["totals"][k]=summarize(visible)
+    by_day = {}
+    for visit in data:
+        if visit["start"]>=lo:
+            by_day.setdefault(str(local(visit["start"]).date()),[]).append(visit)
+    cutoffs=load(db,"child_cutoffs")
+    for k,r in c["children"].items():
+        if person and person!=k:
+            continue
+        rows=[]
+        for d in result["days"]:
+            if d["day"]>str(today):
+                continue
+            candidates=[v for v in by_day.get(d["day"],[]) if v["start"]>cutoffs.get(k,0)]
+            row=care(date.fromisoformat(d["day"]),r,candidates,edits.get((k,d["day"]),{}),now)
+            rows.append(dict(person=k,**row))
+        result["care"].extend(rows)
+        result["totals"][k]=summarize(rows)
+    result["edits"]={k+"|"+d:v for (k,d),v in edits.items() if str(begin)<=d<=str(finish) and (not person or person==k)}
+    return result

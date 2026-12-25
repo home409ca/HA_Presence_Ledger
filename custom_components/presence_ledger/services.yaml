@@ -1,0 +1,19 @@
+manage:
+  name: Ewidencja obecności
+  description: Odczyt, eksport i korekty administratora. Zwraca odpowiedź.
+  fields:
+    operation:
+      name: Operacja
+      required: true
+      selector:
+        select:
+          options:
+            - read
+            - csv
+            - visit
+            - day
+    data:
+      name: Parametry zgodne z README
+      required: true
+      selector:
+        object: {}

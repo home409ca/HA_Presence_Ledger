@@ -1,0 +1,98 @@
+# HA Presence Ledger
+
+**0.1.0 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+
+Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
+
+**Stan weryfikacji.** Testy lokalne objęły silnik, bazę i widoki w przeglądarce z symulowanym hostem. Instalacja HACS, prawdziwy Config Flow, panel w frontendzie HA i logi serwera wymagają próby na osobnej instancji. Zobacz [audyt](AUDYT.md).
+
+## Instalacja na kopii HA
+
+1. Wykonaj kopię zapasową. Do katalogu konfiguracji skopiuj cały folder `custom_components/presence_ledger`. Plik manifestu musi znaleźć się w `/config/custom_components/presence_ledger/manifest.json`. Nie kopiuj katalogu głównego projektu do `custom_components`.
+2. Uruchom ponownie Home Assistant. Jako administrator wybierz **Ustawienia → Urządzenia i usługi → Dodaj integrację → HA Presence Ledger**.
+3. Wybierz osoby oraz retencję. Dla każdej osoby wybierz strefy i ewentualne trackery. Bez wyboru trackera źródłem jest sama encja osoby. Każdej strefie przypisz typ. Jedna instancja obsługuje wszystkich.
+4. Odśwież przeglądarkę. Otwórz **HA Presence Ledger → Ustawienia**. Rozwiń osobę. Wprowadź godziny w formacie `07:00-15:00`. Puste pole oznacza dzień bez planu. Grafik początkowy to 07–15 od poniedziałku do piątku. Zapisz każdą sekcję osobno.
+5. Przy opiece najpierw przypisz dorosłym tę samą strefę typu **Opieka**. Potem wybierz **Dodaj dziecko bez trackera**, zaznacz opiekunów, ustaw okna czasowe i zapisz.
+6. Dodaj zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
+
+Panel i karta wymagają konta administratora. Nie nadawaj tego uprawnienia wyłącznie w celu pokazania karty na wspólnym tablecie. Sensor zbiorczy sygnalizuje niedostępne źródło lub strefę bez nazw osób.
+
+## Instalacja HACS po publikacji
+
+W HACS otwórz menu repozytoriów niestandardowych. Wklej [adres repozytorium](https://github.com/home409ca/HA_Presence_Ledger), wybierz kategorię **Integration**, dodaj i pobierz wydanie. Następnie wykonaj kroki 2–6. Karta jest dostarczana w katalogu integracji i wymaga wskazania zasobu. Nie ma oddzielnego repozytorium karty.
+
+## Pulpity bez edycji YAML
+
+Edytor wizualny wybiera osobę, okres i widok startowy. Można ukryć zakładki, ostatnie pobyty i wykres. Dodając kilka kart z różnymi ustawieniami można zbudować osobne pulpity pracy i opieki. Poniżej opcjonalna konfiguracja ręczna.
+
+```yaml
+type: custom:presence-ledger-card
+person: selector
+view: overview
+period: current_month
+show_person_selector: true
+show_tabs: true
+show_chart: true
+show_activity: true
+```
+
+| Parametr | Wartości |
+| --- | --- |
+| person | `all`, `selector`, stabilny klucz np. `person.anna` lub klucz dziecka z edytora |
+| view | `overview`, `calendar`, `timeline`, `report`, `family`, `review` |
+| period | `current_week`, `current_month`, `today` |
+
+**Do sprawdzenia** zbiera niepewne pobyty oraz wymagające uwagi dni. W panelu można przejść bezpośrednio do korekty. W kalendarzu kliknij dzień. W historii wybierz osobę, zakres, strefę i typ. W zakładce Korekty najpierw wybierz osobę i dzień. Puste wyjście tworzy otwarty pobyt, który zostanie porównany ze stanem HA. Przed usunięciem lub skróceniem retencji wykonaj eksport. Wybierz zakres do 367 dni, osobę i typ pliku. Dla dłuższego okresu wykonaj kilka eksportów. CSV używa UTF-8 z BOM, średnika i minut. Znaczniki czasu z przesunięciem rozróżniają czas letni i zimowy.
+
+## Reguły i decyzje projektowe
+
+1. SQLite działa w `/config/.storage/presence_ledger.sqlite` niezależnie od Recordera. Transakcje wykonuje executor HA. Schemat 0 → 1 tworzy tabele ustawień, pobytów i korekt dziennych. Nowszy nieznany schemat blokuje otwarcie. Obliczenia raportów odbywają się na żądanie. Baza nie zawiera współrzędnych. Nie udostępniaj jej ani eksportów w Git. Sprawdź obecność pliku w kopii konfiguracji i odtworzenie na kopii HA. Przed ręcznym kopiowaniem zatrzymaj HA.
+2. Sumowane są domknięte, rozłączne fragmenty pobytów typu praca. Nakładanie kilku stref liczy się raz. Początek i koniec pozostają widoczne. Surowe minuty dotyczą zamkniętych odcinków. Otwarty lub przerwany dzień nie daje automatycznego salda.
+3. Przerwa poza strefą jest wyłączona. Opcjonalna stała przerwa zmniejsza plan i zaliczenie. Jeżeli przerwa została już odjęta przez wyjście, pozostaw wartość 0. Tolerancja porównuje czas z normą albo oba końce z planem przy niewielkiej przerwie. Przy tolerancji 15 minut pobyt 06:45–15:05 daje 500 minut obecności i 480 zaliczonych. Pobyt 06–14 oznacza pełny dzień z przesunięciem −60 minut względem 07–15.
+4. Brak wejścia oznacza brak danych. Nieobecność, urlop, święto, chorobowe i wolne zaznacza użytkownik. Można wliczać nieobecności do salda i wymagać zatwierdzenia. Bilans jest tygodniowy od poniedziałku, miesięczny lub liczony od wskazanej daty w cyklach o ustalonej liczbie dni. Po wyłączeniu kompensaty nadwyżka i niedobór są osobne. Przenoszenie obejmuje dostępną historię. Retencja ogranicza także przenoszone saldo.
+5. Zmiana np. 22:00-06:00 przypada na dzień rozpoczęcia. Do końca planu nocnego czas jest przypisany poprzedniej dacie. Późniejsze minuty należą do nowego dnia. Unikaj nakładających się planów. Czas zapisujemy jako sekundy UTC. Raporty dotyczą Europe/Warsaw. Przy korekcie nieistniejąca godzina jest odrzucana, podczas powtórzonej godziny wybierz czas letni lub zimowy. Niejednoznaczna granica grafiku domyślnie oznacza pierwsze wystąpienie.
+6. Wizyta rodzica musi trwać co najmniej ustawione minimum i przejść stabilizację. Odbiór jest liczony od wejścia opiekuna. Krótki powrót nie tworzy drugiego zdarzenia. Wspólne wizyty, sprzeczne okna lub nadmiernie długi pobyt wymagają kontroli. Bez odbioru czas dziecka jest niekompletny. Korekta dnia ma pierwszeństwo. Wyniki wnioskowane są przeliczane z historii opiekunów. Usunięcie rodzica może zmienić historię dziecka. Usunięcie historii dziecka ustala granicę ponownego wnioskowania.
+7. Zmiana wyświetlanej nazwy nie zmienia klucza. Po zmianie identyfikatora osoby wybierz jej nową encję w dotychczasowym profilu. Po zmianie identyfikatora strefy przypisz nową strefę i zaktualizuj reguły. Stare wpisy zachowują dawny identyfikator. Zmiana grafiku i reguł przelicza także wcześniejsze dni. Utrwal szczególne dni wyjątkami lub wykonaj eksport przed zmianą.
+8. Jedna karta udostępnia sześć widoków z tego samego modułu co panel. Karta służy do odczytu i eksportu. Korekty wykonuje panel. Widoki odświeżają się co minutę poza edycją. Dostępny jest też przycisk Odśwież.
+
+## Niezawodność i prywatność
+
+Przejście musi być stabilne domyślnie przez 120 sekund. Sprawdzenie terminów następuje co 15 sekund. Znaczniki dotyczą początku stabilnego stanu. Integracja porównuje stan encji z nazwą strefy, jej identyfikatorem lub `home`. Używaj różnych nazw stref i trackerów raportujących nazwy stref. Tracker raportujący tylko dom i poza domem nie rozpozna biura. Strefy pasywne i nakładające się zależą od stanu wybranego przez HA. Sprzeczne odczyty są niepewne. Niedostępny tracker lub strefa nie zamyka pobytu. Po domyślnych 30 minutach utraty sygnału wpis jest przerwany bez wymyślonej godziny końca. Niezmienny prawidłowy stan nie pozwala rozpoznać zawieszonego urządzenia.
+
+Po restarcie niepewne otwarte pobyty trafiają do weryfikacji. Przy późniejszym wyjściu wymagają ręcznego uzupełnienia. Retencja domyślnie obejmuje 24 miesiące, 0 wyłącza czyszczenie. Czyszczenie działa przy starcie i po zmianie dnia. Aktywne pobyty nie są kasowane. Usunięcie wpisu integracji pozostawia bazę w katalogu konfiguracji. Przy ponownym dodaniu zachowane ustawienia bazy mają pierwszeństwo. Przed trwałym wycofaniem użyj **Ustawienia → Usuwanie historii**, a po zatrzymaniu HA zabezpiecz lub usuń bazę zgodnie z własnym planem kopii.
+
+## API administratora
+
+WebSocket `presence_ledger/request` przyjmuje `op` oraz obiekt `args`. Operacje to `read`, `csv`, `visit`, `day`, `settings` i `purge`. Ten sam backend obsługuje akcję zwracającą odpowiedź. Przykład odczytu z ponownym przeliczeniem przedstawiono poniżej.
+
+```yaml
+action: presence_ledger.manage
+data:
+  operation: read
+  data:
+    from: "2026-01-01"
+    to: "2026-01-31"
+    person: person.anna
+response_variable: ledger
+```
+
+Dla `csv` dodaj `table` o wartości `visits`, `work` lub `care`. Operacja `visit` wymaga person, zone, start, opcjonalnego end i note. Przy edycji podaj też id i original_end z odczytu. Daty wpisuj jako czas lokalny ISO, np. `2026-01-05T07:00`. Operacja `day` przyjmuje person, day, status, note i opcjonalnie plan, credit w minutach oraz approved. Przykładowy status urlopu to `leave`. Nie umieszczaj danych osobowych w publicznych logach automatyzacji.
+
+## Testy i publikacja
+
+Lokalnie użyj Pythona 3.12 lub nowszego z bazą stref czasowych (pakiet tzdata na Windows) i Node.js. Do testu interfejsu potrzebny jest Playwright z Chromium. Zależności testowe nie są wymagane w działającej integracji.
+
+```sh
+python -m unittest discover -s tests -v
+node --check custom_components/presence_ledger/ledger.js
+npm install --no-save playwright
+npx playwright install chromium
+python tests/fixture.py > fixture.json
+node tests/frontend.cjs fixture.json
+```
+
+W lokalnym repozytorium Git skonfigurowano gałąź main i zdalny adres origin. Po utworzeniu pustego repozytorium i sprawdzeniu licencji MIT, zawartości oraz adresu wykonaj `git push -u origin main`. Dla kopii z ZIP najpierw zainicjuj Git, dodaj origin, pliki i commit. Sprawdź GitHub Actions oraz instalację na kopii HA zgodnie z audytem. Przed publikacją wydania uzupełnij opis i tematy repozytorium, ustaw wersję manifestu, utwórz zgodny tag i GitHub Release. Zweryfikuj pobranie z HACS jako repozytorium niestandardowe. Dodanie do domyślnego katalogu HACS to osobny proces.
+
+## Dokumentacja źródłowa
+
+[Config Flow](https://developers.home-assistant.io/docs/config_entries_config_flow_handler/) · [Nasłuchiwanie zmian stanów](https://developers.home-assistant.io/blog/2024/04/13/deprecate_async_track_state_change/) · [Zasoby statyczne](https://developers.home-assistant.io/blog/2024/06/18/async_register_static_paths/) · [WebSocket](https://developers.home-assistant.io/docs/frontend/extending/websocket-api/) · [Karty](https://developers.home-assistant.io/docs/frontend/custom-ui/custom-card/) · [HACS](https://www.hacs.xyz/docs/publish/integration/)

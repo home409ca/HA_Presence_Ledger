@@ -1,0 +1,221 @@
+"""Exercise the real SQLite and calculation modules without booting HA."""
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from datetime import date
+
+root = Path(__file__).resolve().parents[1]
+pkg=types.ModuleType("ledger")
+pkg.__path__=[str(root/"custom_components"/"presence_ledger")]
+sys.modules["ledger"]=pkg
+from ledger.models import instant, local, profile, DAY, validate, stamp
+from ledger.coordinator import Ledger, export
+from ledger.storage import transaction, add, prune
+from ledger.reports import work, balance, care, period
+
+D=date(2026,1,5)
+A,B,Z,C="person.anna","person.jan","zone.praca","zone.opieka"
+T=instant(D)
+P=profile(A,[],{Z:"work",C:"care"})
+Q=profile(B,["device_tracker.b"],{C:"care"})
+R=dict(name="Dziecko",parents=[A,B],zone=C,min=3,max=60,drop="06:00-11:00",pick="12:00-18:00",**{"return":20})
+CFG=dict(people={A:P,B:Q},children={"child.a":R},delay=120,gap=10,retention=24)
+def visit(a,b,k=A,z=Z):
+    return dict(person=k,zone=z,start=instant(D,a),end=instant(D,b) if b else None,
+                kind="work" if z==Z else "care",quality="complete")
+
+
+class WorkTests(unittest.TestCase):
+    def test_examples(self):
+        for a,b,status,shift,delta in [
+            ("07:00","15:00","standard",0,0),("06:00","14:00","shift",-60,0),
+            ("08:00","16:00","shift",60,0),("07:00","14:00","short",0,-60),
+            ("07:00","16:00","long",0,60),("06:45","15:05","standard",-15,0)]:
+            with self.subTest(a=a,b=b):
+                r=work(D,P,[visit(a,b)],{})
+                self.assertEqual((r["status"],r["shift"],r["delta"]),(status,shift,delta))
+
+    def test_breaks_and_union(self):
+        rows=[visit("07:00","10:00"),visit("09:00","11:00"),visit("12:00","15:00")]
+        r=work(D,dict(P,pause=30),rows,{})
+        self.assertEqual((r["raw"],r["credit"],r["delta"]),(420,390,-60))
+
+    def test_custom(self):
+        self.assertEqual(work(D,P,[visit("09:00","12:00")],{"plan":"09:00-12:00"})["delta"],0)
+        self.assertEqual(work(D,P,[],{})["status"],"missing")
+        self.assertEqual(work(D,P,[],{"status":"leave"})["delta"],0)
+        self.assertEqual(work(D,dict(P,count_absence=True),[],{"status":"absent"})["delta"],-480)
+
+    def test_separate(self):
+        other=dict(Q,schedule=["09:00-14:00"]*7)
+        self.assertEqual(work(D,other,[visit("09:00","14:00")],{})["status"],"standard")
+        self.assertEqual(work(D,P,[visit("09:00","14:00")],{})["status"],"short")
+
+    def test_periods(self):
+        rows=[dict(day="2026-01-05",posted=-60),dict(day="2026-01-07",posted=60),dict(day="2026-01-12",posted=10)]
+        balance(rows,dict(P,period="week"))
+        self.assertEqual([r["balance"] for r in rows],[-60,0,10])
+        balance(rows,dict(P,compensate=False))
+        self.assertEqual((rows[1]["plus"],rows[1]["minus"],rows[1]["balance"]),(60,-60,None))
+        self.assertEqual(period(D,dict(P,period="custom",anchor="2026-01-01",length=3)),date(2026,1,4))
+
+    def test_night(self):
+        v=visit("22:00","06:00")
+        v["end"]=instant(D+DAY,"06:00")
+        self.assertEqual(work(D,P,[v],{"plan":"22:00-06:00"})["raw"],480)
+        self.assertEqual(work(D+DAY,P,[v],{},"22:00-06:00")["raw"],0)
+
+    def test_dst(self):
+        with self.assertRaises(ValueError):
+            stamp("2026-03-29T02:30")
+        self.assertEqual(stamp("2026-10-25T02:30+01:00")-stamp("2026-10-25T02:30+02:00"),3600)
+        for day,hours in [(date(2026,3,29),23),(date(2026,10,25),25)]:
+            self.assertEqual(instant(day+DAY)-instant(day),hours*3600)
+
+
+class NurseryTests(unittest.TestCase):
+    def test_drop_pick(self):
+        for parent in (A,B):
+            r=care(D,R,[visit("07:18","07:32",A,C),visit("15:42","15:51",parent,C)],{},T+70000)
+            self.assertEqual((r["driver"],r["collector"],r["raw"]),(A,parent,504))
+
+    def test_driveby_and_return(self):
+        self.assertEqual(care(D,R,[visit("07:00","07:01",A,C)],{},T+70000)["status"],"missing")
+        visits=[visit("07:00","07:04",A,C),visit("07:08","07:12",A,C)]
+        self.assertEqual(care(D,R,visits,{},T+70000)["status"],"incomplete")
+        visits[-1]["person"]=B
+        self.assertEqual(care(D,R,visits,{},T+70000)["status"],"review")
+
+    def test_correction(self):
+        self.assertEqual(care(D,R,[],{"status":"absent"},T)["status"],"absent")
+
+
+class DbTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path=self.tmp.name+"/db.sqlite"
+        self.l=Ledger(self.path,CFG)
+        self.states={A:"Praca",Z:"Praca",C:"Żłobek","device_tracker.b":"home"}
+        self.query={"from":str(D),"to":str(D)}
+
+    def rows(self):
+        return self.l.request("read",self.query,T+80000)["visits"]
+
+    def enter(self):
+        self.l.tick(self.states,T)
+        self.assertFalse(self.rows())
+        self.l.tick(self.states,T+120)
+
+    def test_flap(self):
+        self.l.tick(self.states,T)
+        self.states[A]="home"
+        self.l.tick(self.states,T+30)
+        self.assertFalse(self.rows())
+
+    def test_exit(self):
+        self.enter()
+        for i in range(1,12):
+            self.l.tick(self.states,T+120+i)
+        self.states[A]="home"
+        self.l.tick(self.states,T+180)
+        self.assertIsNone(self.rows()[0]["end"])
+        self.l.tick(self.states,T+300)
+        self.assertEqual([v["end"] for v in self.rows()],[T+180])
+
+    def test_unknown(self):
+        self.enter()
+        del self.states[A]
+        self.l.tick(self.states,T+180)
+        self.l.tick(self.states,T+900)
+        self.assertEqual(self.rows()[0]["quality"],"interrupted")
+        self.assertIsNone(self.rows()[0]["end"])
+
+    def test_missing_zone(self):
+        self.enter()
+        del self.states[Z]
+        self.l.tick(self.states,T+200)
+        self.assertIsNone(self.rows()[0]["end"])
+
+    def test_restart(self):
+        self.enter()
+        self.l=Ledger(self.path,CFG)
+        self.l.tick(self.states,T+600,True)
+        self.assertEqual(self.rows()[0]["quality"],"review")
+        self.states[A]="home"
+        for t in (700,900):
+            self.l.tick(self.states,T+t)
+        self.assertIsNone(self.rows()[0]["end"])
+
+    def test_invalid(self):
+        for change in (dict(delay=-1),dict(retention=9),dict(people={}),dict(gap=0)):
+            with self.assertRaises(ValueError):
+                validate(dict(CFG,**change))
+
+    def test_edits_and_rollback(self):
+        a=dict(person=A,zone=Z,start=str(D)+"T07:00",end=str(D)+"T15:00",note="korekta")
+        self.l.request("visit",a,T+80000)
+        with self.assertRaises(ValueError):
+            self.l.request("visit",a,T+80000)
+        v=self.rows()[0]
+        with self.assertRaises(ValueError):
+            self.l.request("visit",dict(a,id=v["id"],original_end=v["end"],note=""),T+80000)
+        self.assertEqual(self.rows(),[v])
+        self.l.request("day",dict(person=A,day=str(D),status="leave",note="urlop"),T+80000)
+        self.assertEqual(self.l.request("read",self.query,T+80000)["work"][0]["status"],"leave")
+        self.l.request("purge",dict(person=A,confirm="USUŃ"),T+80000)
+        self.assertFalse(self.rows())
+
+    def test_retention(self):
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T,T+300,A)
+            add(db,B,Z,"work",T,None,B,"open")
+            prune(db,date(2028,2,29),24)
+            self.assertEqual(db.execute("SELECT person FROM visits").fetchone()[0],B)
+        self.assertEqual(Ledger(self.path,CFG).config,CFG)
+
+    def test_child_purge(self):
+        with transaction(self.path) as db:
+            add(db,A,C,"care",T+26000,T+26600,A)
+            add(db,B,C,"care",T+55000,T+55600,B)
+        def child():
+            return self.l.request("read",self.query,T+66000)["care"][0]
+        self.assertEqual(child()["status"],"inferred")
+        self.l.request("purge",dict(person="child.a",confirm="USUŃ"),T+65000)
+        self.assertEqual(child()["status"],"missing")
+        self.assertEqual(len(self.rows()),2)
+
+    def test_settings_after_restart(self):
+        self.l.request("settings",dict(config=dict(CFG,delay=45),previous=CFG),T)
+        self.assertEqual(Ledger(self.path,CFG).config["delay"],45)
+        with self.assertRaises(ValueError):
+            self.l.request("settings",dict(config=CFG,previous=CFG),T)
+
+    def test_dst_repeated_hour(self):
+        with self.assertRaises(ValueError):
+            stamp("2026-10-25T02:30")
+        with self.assertRaises(ValueError):
+            stamp("2026-03-29T02:30+01:00")
+
+    def test_day_approval(self):
+        p=dict(P,approve=True)
+        self.assertEqual(work(D,p,[visit("07:00","16:00")],{})["posted"],0)
+        self.assertEqual(work(D,p,[visit("07:00","16:00")],{"approved":True})["posted"],60)
+
+    def test_multi_tracker_conflict(self):
+        p=dict(P,sources=[A,"device_tracker.b"])
+        self.l.request("settings",dict(config=dict(CFG,people={A:p,B:Q}),previous=CFG),T)
+        self.l.tick(self.states,T)
+        self.l.tick(self.states,T+300)
+        self.assertFalse(self.rows())
+
+    def test_csv(self):
+        self.assertIn("'=TEST",export([dict(note="=TEST")]))
+        self.assertIn("Osoba",self.l.request("csv",dict(self.query,table="visits"),T))
+
+
+if __name__=="__main__":
+    unittest.main()

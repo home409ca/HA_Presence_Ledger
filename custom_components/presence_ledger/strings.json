@@ -1,0 +1,31 @@
+{
+  "title": "HA Presence Ledger",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Presence Ledger",
+        "data": {
+          "name": "Name",
+          "people": "People",
+          "retention": "Months of history (0 = unlimited)"
+        }
+      },
+      "person": {
+        "title": "{person}",
+        "data": {
+          "sources": "Trackers (defaults to person)",
+          "zones": "Zones"
+        }
+      },
+      "zone": {
+        "title": "{person} · {zone}",
+        "data": {
+          "kind": "Zone type"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured. Open the sidebar."
+    }
+  }
+}

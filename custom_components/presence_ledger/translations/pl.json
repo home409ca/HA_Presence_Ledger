@@ -1,0 +1,31 @@
+{
+  "title": "HA Presence Ledger",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ewidencja obecności",
+        "data": {
+          "name": "Nazwa",
+          "people": "Osoby",
+          "retention": "Miesiące historii (0 = bez limitu)"
+        }
+      },
+      "person": {
+        "title": "{person}",
+        "data": {
+          "sources": "Trackery (domyślnie encja osoby)",
+          "zones": "Strefy"
+        }
+      },
+      "zone": {
+        "title": "{person} · {zone}",
+        "data": {
+          "kind": "Typ miejsca"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Integracja już istnieje. Otwórz panel boczny."
+    }
+  }
+}
