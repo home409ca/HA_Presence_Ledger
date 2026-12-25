@@ -1,5 +1,10 @@
 # Historia zmian
 
+## 0.1.3
+
+- Ręczna deklaracja dnia pracy lub opieki bez godzin. Cofnięcie przywraca wcześniejszą korektę.
+- Automatyczne ładowanie karty przy uruchomieniu frontendu, niezależnie od otwarcia panelu.
+
 ## 0.1.2
 
 - Wspólny pulpit i widoki osób z trzema poziomami szczegółów oraz czterema motywami.

@@ -1,10 +1,14 @@
 # HA Presence Ledger
 
-**0.1.2 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+**0.1.3 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
 
 Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
 
 **Stan weryfikacji.** Testy lokalne objęły silnik, bazę i widoki w przeglądarce z symulowanym hostem. Instalacja HACS, prawdziwy Config Flow, panel w frontendzie HA i logi serwera wymagają próby na osobnej instancji. Zobacz [audyt](AUDYT.md).
+
+## Obecność bez godzin
+
+Rozwiń osobę na pulpicie i kliknij dzień w kalendarzu. Wybierz **Obecność w pracy** lub **Obecność w żłobku**. Wpis oznaczony gwiazdką można wycofać przez **Cofnij deklarację**. Zachowane są pierwotne pomiary i wcześniejsza korekta. W dniu pracy zaliczamy normę z grafiku. W dniu bez grafiku liczy się obecność, bez dopisania godzin ponad pomiar. Dla dziecka liczy się jeden dzień, bez wymyślonych godzin ani opiekunów. Nie można deklarować dni przyszłych.
 
 ## Pulpit rodzinny
 
@@ -28,13 +32,13 @@ Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwi�
 3. Wybierz osoby oraz retencję. Dla każdej osoby wybierz strefy i ewentualne trackery. Bez wyboru trackera źródłem jest sama encja osoby. Każdej strefie przypisz typ. Jedna instancja obsługuje wszystkich.
 4. Odśwież przeglądarkę. Otwórz **HA Presence Ledger → Ustawienia**. Rozwiń osobę. Wprowadź godziny w formacie `07:00-15:00`. Puste pole oznacza dzień bez planu. Grafik początkowy to 07–15 od poniedziałku do piątku. Zapisz każdą sekcję osobno.
 5. Przy opiece najpierw przypisz dorosłym tę samą strefę typu **Opieka**. Potem wybierz **Dodaj dziecko bez trackera**, zaznacz opiekunów, ustaw okna czasowe i zapisz.
-6. Dodaj zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
+6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.1.3` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
 
 Panel i karta wymagają konta administratora. Nie nadawaj tego uprawnienia wyłącznie w celu pokazania karty na wspólnym tablecie. Sensor zbiorczy sygnalizuje niedostępne źródło lub strefę bez nazw osób.
 
 ## Instalacja HACS po publikacji
 
-W HACS otwórz menu repozytoriów niestandardowych. Wklej [adres repozytorium](https://github.com/home409ca/HA_Presence_Ledger), wybierz kategorię **Integration**, dodaj i pobierz wydanie. Następnie wykonaj kroki 2–6. Karta jest dostarczana w katalogu integracji i wymaga wskazania zasobu. Nie ma oddzielnego repozytorium karty.
+W HACS otwórz menu repozytoriów niestandardowych. Wklej [adres repozytorium](https://github.com/home409ca/HA_Presence_Ledger), wybierz kategorię **Integration**, dodaj i pobierz wydanie. Następnie wykonaj kroki 2–6. Karta jest dostarczana w katalogu integracji i korzysta z tego samego modułu co panel. Nie ma oddzielnego repozytorium karty.
 
 ## Pulpity bez edycji YAML
 
@@ -74,7 +78,7 @@ layout: simple
 5. Zmiana np. 22:00-06:00 przypada na dzień rozpoczęcia. Do końca planu nocnego czas jest przypisany poprzedniej dacie. Późniejsze minuty należą do nowego dnia. Unikaj nakładających się planów. Czas zapisujemy jako sekundy UTC. Raporty dotyczą Europe/Warsaw. Przy korekcie nieistniejąca godzina jest odrzucana, podczas powtórzonej godziny wybierz czas letni lub zimowy. Niejednoznaczna granica grafiku domyślnie oznacza pierwsze wystąpienie.
 6. Wizyta rodzica musi trwać co najmniej ustawione minimum i przejść stabilizację. Odbiór jest liczony od wejścia opiekuna. Krótki powrót nie tworzy drugiego zdarzenia. Wspólne wizyty, sprzeczne okna lub nadmiernie długi pobyt wymagają kontroli. Bez odbioru czas dziecka jest niekompletny. Korekta dnia ma pierwszeństwo. Wyniki wnioskowane są przeliczane z historii opiekunów. Usunięcie rodzica może zmienić historię dziecka. Usunięcie historii dziecka ustala granicę ponownego wnioskowania.
 7. Zmiana wyświetlanej nazwy nie zmienia klucza. Po zmianie identyfikatora osoby wybierz jej nową encję w dotychczasowym profilu. Po zmianie identyfikatora strefy przypisz nową strefę i zaktualizuj reguły. Stare wpisy zachowują dawny identyfikator. Zmiana grafiku i reguł przelicza także wcześniejsze dni. Utrwal szczególne dni wyjątkami lub wykonaj eksport przed zmianą.
-8. Jedna karta udostępnia sześć widoków z tego samego modułu co panel. Karta służy do odczytu i eksportu. Korekty wykonuje panel. Widoki odświeżają się co minutę poza edycją. Dostępny jest też przycisk Odśwież.
+8. Jedna karta udostępnia sześć widoków z tego samego modułu co panel. Karta obsługuje odczyt, szybkie deklaracje i eksport. Korekty wykonuje panel. Widoki odświeżają się co minutę poza edycją. Dostępny jest też przycisk Odśwież.
 
 ## Niezawodność i prywatność
 

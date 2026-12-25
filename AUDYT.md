@@ -1,11 +1,11 @@
-# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.2
+# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.3
 
 ## Wyniki lokalne
 
-Wersja 0.1.2 obejmuje też próby wspólnego wykazu, 18/20 dni dziecka, zamknięcia placówki, miesięcznych sald niezależnych osób, soboty, trwającej zmiany, utraty świeżości raportów i dzielenia pobytu w domu o północy. W Edge sprawdzono 3 poziomy, 4 motywy oraz ukrywanie grafiku dla domu. Zalecana próba w HA obejmuje dodatkowo sprawdzenie opcji Konfiguruj, świeżości aktualizacji person.* oraz raportu po zakończeniu zmiany.
+Wersja 0.1.3 obejmuje też próby wspólnego wykazu, 18/20 dni dziecka, zamknięcia placówki, miesięcznych sald niezależnych osób, soboty, trwającej zmiany, utraty świeżości raportów i dzielenia pobytu w domu o północy. W Edge sprawdzono 3 poziomy, 4 motywy oraz ukrywanie grafiku dla domu. Zalecana próba w HA obejmuje dodatkowo sprawdzenie opcji Konfiguruj, świeżości aktualizacji person.* oraz raportu po zakończeniu zmiany.
 
 
-Python 3.12.16 wykonał 32 testy jednostkowe i integracyjne silnika z rzeczywistymi plikami SQLite w katalogu tymczasowym. Node.js sprawdził składnię modułu. Test Playwright w Edge używał odpowiedzi wygenerowanej przez silnik i symulacji interfejsu HA. Nie jest to test połączenia z działającym serwerem.
+Python 3.12.16 wykonał 36 testów jednostkowe i integracyjne silnika z rzeczywistymi plikami SQLite w katalogu tymczasowym. Node.js sprawdził składnię modułu. Test Playwright w Edge używał odpowiedzi wygenerowanej przez silnik i symulacji interfejsu HA. Nie jest to test połączenia z działającym serwerem.
 
 | Obszar | Co sprawdzono lokalnie | Co pozostaje |
 | --- | --- | --- |
