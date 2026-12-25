@@ -91,7 +91,7 @@ async def request(hass,connection,msg):
 async def async_setup(hass,config):
     await hass.http.async_register_static_paths([StaticPathConfig(URL,str(Path(__file__).with_name("ledger.js")),False)])
     # Also load the custom elements when Lovelace is opened before the panel.
-    frontend.add_extra_js_url(hass, URL+"?v=0.1.4")
+    frontend.add_extra_js_url(hass, URL+"?v=0.1.5")
     websocket_api.async_register_command(hass,request)
 
     async def service(call):
@@ -114,7 +114,7 @@ async def async_setup_entry(hass,entry):
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL+"?v=0.1.4",require_admin=True)
+        module_url=URL+"?v=0.1.5",require_admin=True)
     run.listen()
     entry.async_on_unload(lambda: run.unsubscribe())
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))

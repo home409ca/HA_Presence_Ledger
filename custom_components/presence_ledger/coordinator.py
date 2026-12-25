@@ -68,20 +68,31 @@ def mutate(db,c,op,a,now):
         return
     check(op=="day")
     d=date.fromisoformat(a["day"])
-    if "declare" in a:
-        check(type(a["declare"]) is bool and d<=local(now).date())
+    if "declare" in a or "mark" in a:
+        check(d<=local(now).date())
+        child=k in c["children"]
+        check(child or "work" in c["people"][k]["zones"].values())
+        if "mark" in a:
+            check("declare" not in a and a["mark"] in ("declared","partial","absent","off","undo"))
+            mark=a["mark"]
+        else:
+            check(type(a["declare"]) is bool)
+            mark="declared" if a["declare"] else "undo"
         stored=db.execute("SELECT data FROM days WHERE person=? AND day=?",(k,str(d))).fetchone()
         old=json.loads(stored[0]) if stored else {}
         check(old==a.get("previous",{}),"Wpis zmienił się. Odśwież dane")
-        if a["declare"]:
-            check(k in c["children"] or "work" in c["people"][k]["zones"].values())
-            check(old.get("status")!="declared")
-            change={"status":"declared","note":"Ręczna deklaracja","previous":old}
-            if "plan" in old:
-                change["plan"]=old["plan"]
+        # A cycle is one reversible override, never a stack of nested edits.
+        original=old.get("previous",old)
+        if mark=="undo":
+            check("previous" in old)
+            change=original
         else:
-            check(old.get("status")=="declared")
-            change=old.get("previous",{})
+            if "declare" in a:
+                check(old.get("status")!="declared")
+            status="closed" if child and mark=="off" else mark
+            change=dict(status=status,note="Ręczna deklaracja",previous=original)
+            if "plan" in original:
+                change["plan"]=original["plan"]
         if change:
             db.execute("INSERT OR REPLACE INTO days VALUES(?,?,?)",(k,str(d),json.dumps(change)))
         else:
