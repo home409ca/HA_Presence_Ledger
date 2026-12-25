@@ -307,6 +307,59 @@ class DbTests(unittest.TestCase):
         self.assertEqual(totals["balance"],240)
         self.assertEqual(totals["unknown_month"],4)
 
+    def test_declare_without_times_and_undo(self):
+        now=T+70000
+        for key in (A,"child.a"):
+            args=dict(person=key,day=str(D),declare=True)
+            self.l.request("day",args,now)
+            self.l=Ledger(self.path,CFG)
+            r=self.l.request("read",self.query,now)
+            item=r["work" if key==A else "care"][0]
+            self.assertEqual(item["status"],"declared")
+            self.assertIsNone(item["first"])
+            self.assertIsNone(item["last"])
+            self.assertEqual(r["totals"][key]["attended"],1)
+            self.assertEqual(r["visits"],[])
+            if key==A:
+                self.assertEqual((item["credit"],item["raw"],item["balance"]),(480,0,0))
+            else:
+                self.assertIsNone(item["raw"])
+            self.l.request("day",dict(args,declare=False,previous=r["edits"][key+"|"+str(D)]),now)
+            self.assertEqual(self.l.request("read",self.query,now)["totals"][key]["attended"],0)
+
+    def test_declaration_restores_previous_correction(self):
+        now=T+70000
+        self.l.request("day",dict(person=A,day=str(D),status="absent",plan="08:00-14:00",note="test"),now)
+        def read():
+            return self.l.request("read",self.query,now)
+        old=read()["edits"][A+"|"+str(D)]
+        args=dict(person=A,day=str(D),declare=True,previous=old)
+        self.l.request("day",args,now)
+        self.assertEqual(read()["work"][0]["credit"],360)
+        with self.assertRaises(ValueError):
+            self.l.request("day",args,now)
+        self.l.request("day",dict(args,declare=False,previous=read()["edits"][A+"|"+str(D)]),now)
+        self.assertEqual(read()["edits"][A+"|"+str(D)],old)
+        self.assertEqual(read()["work"][0]["delta"],-360)
+
+    def test_declaration_limits(self):
+        now=T+70000
+        for who,d in ((B,D),(A,D+DAY),("child.a",D+DAY)):
+            with self.assertRaises(ValueError):
+                self.l.request("day",dict(person=who,day=str(d),declare=True),now)
+        self.l.request("day",dict(person=A,day=str(D+DAY*5),declare=True),T+DAY.total_seconds()*6)
+        result=self.l.request("read",dict(self.query,to=str(D+DAY*5)),T+6*86400)
+        self.assertEqual(result["totals"][A]["extra"],1)
+        self.assertEqual(result["work"][-1]["credit"],0)
+
+    def test_declared_work_keeps_raw(self):
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+7*3600,T+10*3600,A)
+        self.l.request("day",dict(person=A,day=str(D),declare=True),T+70000)
+        r=self.l.request("read",self.query,T+70000)
+        self.assertEqual((r["work"][0]["raw"],r["work"][0]["credit"]),(180,480))
+        self.assertEqual(len(r["visits"]),1)
+
     def test_csv(self):
         self.assertIn("'=TEST",export([dict(note="=TEST")]))
         self.assertIn("Osoba",self.l.request("csv",dict(self.query,table="visits"),T))

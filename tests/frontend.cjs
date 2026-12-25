@@ -11,7 +11,13 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  const errors=[]
  page.on("pageerror",err=>errors.push(String(err)))
  await page.setContent('<body></body>')
- await page.addScriptTag({path:path.resolve("custom_components/presence_ledger/ledger.js")})
+ const source=require("fs").readFileSync(path.resolve("custom_components/presence_ledger/ledger.js"),"utf8")
+ await page.route("https://ledger.test/**",route=>route.fulfill({contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"},body:source}))
+ await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.1.3"})
+ await page.evaluate(()=>customElements.whenDefined("presence-ledger-card"))
+ assert.equal(await page.evaluate(()=>document.createElement("presence-ledger-card").setConfig instanceof Function),true)
+ await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js"})
+ assert.equal(await page.evaluate(()=>window.customCards.filter(c=>c.type==="presence-ledger-card").length),1)
  await page.evaluate(r=>{
   window.sent=[]
   window.structuredClone=()=>{throw Error("Method not implemented.")}
@@ -37,7 +43,12 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   assert.equal(await root.locator(".sheet").count(),1)
   await root.locator(".sheet .grid button").first().click()
   assert.equal(await root.locator(".sheet table").count()>0,true)
+  await root.locator(".sheet [data-a=declare]").click()
+  assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.declare),true)
   await root.locator(".personRow").last().click()
+  await root.locator(".sheet").last().locator(".grid button").first().click()
+  await root.locator(".sheet").last().locator("[data-a=declare]").click()
+  assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.person),"child.a")
   assert.equal(await root.locator(".sheet").count(),2)
   await root.locator(".personRow").first().click()
   await root.locator(".personRow").last().click()
