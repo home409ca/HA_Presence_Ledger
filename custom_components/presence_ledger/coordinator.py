@@ -68,6 +68,25 @@ def mutate(db,c,op,a,now):
         return
     check(op=="day")
     d=date.fromisoformat(a["day"])
+    if "declare" in a:
+        check(type(a["declare"]) is bool and d<=local(now).date())
+        stored=db.execute("SELECT data FROM days WHERE person=? AND day=?",(k,str(d))).fetchone()
+        old=json.loads(stored[0]) if stored else {}
+        check(old==a.get("previous",{}),"Wpis zmienił się. Odśwież dane")
+        if a["declare"]:
+            check(k in c["children"] or "work" in c["people"][k]["zones"].values())
+            check(old.get("status")!="declared")
+            change={"status":"declared","note":"Ręczna deklaracja","previous":old}
+            if "plan" in old:
+                change["plan"]=old["plan"]
+        else:
+            check(old.get("status")=="declared")
+            change=old.get("previous",{})
+        if change:
+            db.execute("INSERT OR REPLACE INTO days VALUES(?,?,?)",(k,str(d),json.dumps(change)))
+        else:
+            db.execute("DELETE FROM days WHERE person=? AND day=?",(k,str(d)))
+        return
     if a.get("reset"):
         db.execute("DELETE FROM days WHERE person=? AND day=?",(k,str(d)))
         return

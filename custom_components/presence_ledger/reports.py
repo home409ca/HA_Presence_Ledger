@@ -61,6 +61,9 @@ def work(day,p,visits,change,previous=""):
         status="extra"
     status = change.get("status") or status
     credit = change.get("credit",credit)
+    if status=="declared":
+        # Credit the schedule once. Keep actual observations separate.
+        credit = norm if plan else raw
     delta = credit-norm
     if status in ("missing","incomplete","review"):
         delta = None
@@ -89,7 +92,7 @@ def care(day,rule,visits,change,now):
     row = dict(day=str(day),zone=rule["zone"],first=None,last=None,driver="",collector="",
                status="missing",note=change.get("note",""),manual=bool(change) and "auto_outside" not in change)
     if change:
-        row.update(change)
+        row.update({k:v for k,v in change.items() if k!="previous"})
     else:
         until = 0
         conflict = False
@@ -123,7 +126,7 @@ def care(day,rule,visits,change,now):
 
 
 def summarize(rows):
-    return dict(days=sum(bool(r["raw"]) for r in rows),
+    return dict(days=sum(bool(r["raw"]) or r["status"]=="declared" for r in rows),
                 absences=sum(r["status"]=="absent" for r in rows),
                 raw=sum(r["raw"] or 0 for r in rows),
                 credit=sum(r.get("credit",0) for r in rows),
@@ -214,7 +217,7 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         planned={d["day"] for d in result["days"]
                  if edits.get((k,d["day"]),{}).get("plan",p["schedule"][d["weekday"]])
                  and edits.get((k,d["day"]),{}).get("status") not in ("off","holiday","leave","sick","remote","trip","other")}
-        attendance={r["day"] for r in visible if r["first"] is not None}
+        attendance={r["day"] for r in visible if r["first"] is not None or r["status"]=="declared"}
         totals.update(planned=len(planned),attended=len(attendance & planned),
                       extra=len(attendance-planned))
         result["totals"][k]=totals
@@ -237,7 +240,7 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         planned={d["day"] for d in result["days"]
                  if d["weekday"] in r.get("weekdays",[0,1,2,3,4])
                  and edits.get((k,d["day"]),{}).get("status")!="closed"}
-        attendance={v["day"] for v in rows if v["first"] is not None and v["status"]!="review"}
+        attendance={v["day"] for v in rows if v["status"]=="declared" or (v["first"] is not None and v["status"]!="review")}
         result["totals"][k]=dict(summarize(rows),planned=len(planned),
             attended=len(attendance & planned),extra=len(attendance-planned),
             absent_dates=[v["day"] for v in rows if v["status"]=="absent"])
