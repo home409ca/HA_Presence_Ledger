@@ -1,5 +1,12 @@
 # Historia zmian
 
+## 0.1.2
+
+- Wspólny pulpit i widoki osób z trzema poziomami szczegółów oraz czterema motywami.
+- Dni pracy i opieki w stosunku do planu, prosty widok pobytów w domu.
+- Automatyczne bilansowanie miesięczne bez zatwierdzania i odliczania przerwy. Zmienia sposób przeliczania poprzednich okresów.
+- Wykrywanie dni bez wejścia tylko przy ciągłym monitorowaniu regularnego grafiku.
+
 ## 0.1.1
 
 - Dodawanie osób i edycja stref przez Konfiguruj w istniejącym wpisie Home Assistant.

@@ -83,6 +83,8 @@ def validate(c):
     for key,r in c["children"].items():
         check(re.fullmatch(r"child\.[a-z0-9_]+",key) and 0 < len(r["name"].strip()) <= 80)
         check(isinstance(r["parents"],list) and r["parents"] and all(c["people"][k]["zones"].get(r["zone"]) == "care" for k in r["parents"]),"Najpierw zmień reguły opieki dziecka powiązane z tą strefą.")
+        weekdays=r.get("weekdays",[0,1,2,3,4])
+        check(isinstance(weekdays,list) and weekdays and all(type(i) is int and 0<=i<=6 for i in weekdays),"Wybierz dni opieki")
         number(r["min"],1,120)
         number(r["max"],r["min"],720)
         number(r["return"],0,180)

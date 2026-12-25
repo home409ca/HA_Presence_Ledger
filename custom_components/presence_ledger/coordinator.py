@@ -5,7 +5,7 @@ import json
 from datetime import date
 from .models import local, instant, DAY, check, number, span, stamp, validate
 from .storage import setup, transaction, add, observe, prune, save, load
-from .reports import report
+from .reports import report, bounds
 
 LABELS = dict(person="Osoba",zone="Strefa",kind="Typ",start="Wejście",end="Wyjście",
                source="Źródło",quality="Jakość",note="Powód",day="Data",plan="Plan",
@@ -74,21 +74,21 @@ def mutate(db,c,op,a,now):
     check(0<len(a["note"].strip())<=500,"Podaj powód korekty")
     change=dict(note=a["note"],status=a["status"])
     if k in c["children"]:
-        check(a["status"] in ("absent","manual","incomplete"))
-        if a["status"]!="absent":
+        check(a["status"] in ("absent","manual","incomplete","closed"))
+        if a["status"] not in ("absent","closed"):
             start,end=stamp(a["first"]),stamp(a.get("last"))
             check(start and local(start).date()==d and start<=now)
             check(not end or (start<end<=now and local(end).date()==d))
             check(a["driver"] in c["people"] and (not end or a["collector"] in c["people"]))
             change.update(first=start,last=end,driver=a["driver"],collector=a["collector"] if end else "",status="manual" if end else "incomplete")
     else:
-        check(a["status"] in ("","standard","shift","short","long","absent","off","leave","holiday","sick","other","review"))
+        check(a["status"] in ("","standard","shift","short","long","absent","off","leave","holiday","sick","other","remote","trip","review"))
         if a.get("plan"):
             span(a["plan"])
             change["plan"]=a["plan"]
         if a.get("credit") is not None:
             change["credit"]=number(a["credit"],0,1500)
-        change["approved"]=a.get("approved") is True
+
     db.execute("INSERT OR REPLACE INTO days VALUES(?,?,?)",(k,str(d),json.dumps(change)))
 
 
@@ -100,15 +100,61 @@ class Ledger:
         self.last_day=None
         self.last_states=None
         self.deadlines=set()
+        self.outside={}
 
-    def tick(self,states,now,restart=False):
+    def covered_shifts(self,states,reported,now):
+        """Keep only uninterrupted evidence outside work. Persist one fact per shift."""
+        done=[]
+        today=local(now).date()
+        for key,p in self.config["people"].items():
+            zones=[z for z,role in p["zones"].items() if role=="work"]
+            if not p["active"] or not zones:
+                continue
+            values=[states.get(e) for e in p["sources"]]
+            names={states[z].casefold() for z in zones if states.get(z)}
+            names.update(zones)
+            if "zone.home" in zones:
+                names.add("home")
+            reliable=(all(states.get(z) for z in zones) and all(values)
+                      and len(set(values))==1 and values[0].casefold() not in names
+                      and all(0<=now-reported.get(e,0)<=self.config["gap"]*60 for e in p["sources"]))
+            for d in (today-DAY,today):
+                plan=p["schedule"][d.weekday()]
+                if not plan:
+                    continue
+                try:
+                    start,end=bounds(d,plan)
+                except ValueError:
+                    continue
+                ident=(key,str(d))
+                if not start<=now<=end+60:
+                    self.outside.pop(ident,None)
+                    continue
+                last=self.outside.get(ident)
+                if last is False:
+                    continue
+                if not reliable or (now-(start if last is None else last))>60:
+                    self.outside[ident]=False
+                elif now>=end:
+                    done.append((key,str(d),json.dumps(dict(auto_outside=plan))))
+                    self.outside[ident]=False
+                else:
+                    self.outside[ident]=now
+        return done
+
+    def tick(self,states,now,restart=False,reported=None):
         c=self.config
         today=local(now).date()
         changed = states != self.last_states or restart
         due = {t for t in self.deadlines if t<=now}
-        if not changed and not due and self.last_day==today:
+        if restart:
+            self.outside.clear()
+        evidence=self.covered_shifts(states,reported or {},now)
+        if not evidence and not changed and not due and self.last_day==today:
             return
         with transaction(self.path) as db:
+            if evidence:
+                db.executemany("INSERT OR IGNORE INTO days VALUES(?,?,?)",evidence)
             if self.last_day!=today:
                 prune(db,today,c["retention"])
             for k,p in c["people"].items():
@@ -159,6 +205,8 @@ class Ledger:
                 mutate(db,c,op,a,now)
         if op=="settings":
             self.config=new
+        if op in ("settings","purge"):
+            self.outside.clear()
         self.pending.clear()
         self.last_states=None
         return True

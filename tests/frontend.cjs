@@ -27,15 +27,38 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  const p=page.locator("presence-ledger-panel")
  const card=page.locator("presence-ledger-card")
  for(const [root,n] of [[p,12],[card,6]]){
-  assert.equal(await root.locator("nav button").count(),n)
-  for(let i=0;i<n;i++){
-   await root.locator("nav button").nth(i).click()
-   await root.locator("nav button.on").nth(0).waitFor()
+  assert.equal(await root.locator(".personRow").count(),3)
+  for(const level of ["normal","detail","brief"]){
+   await root.locator("[name=level]").selectOption(level)
+   assert.equal(await root.locator(".sheet").count(),level==="brief"?0:3)
    assert.equal(await root.locator(".error").count(),0)
-   if(i===1){assert.equal(await root.locator(".grid button").count(),data.days.length);await root.locator(".grid button").first().click()}
+  }
+  await root.locator(".personRow").first().click()
+  assert.equal(await root.locator(".sheet").count(),1)
+  await root.locator(".sheet .grid button").first().click()
+  assert.equal(await root.locator(".sheet table").count()>0,true)
+  await root.locator(".personRow").last().click()
+  assert.equal(await root.locator(".sheet").count(),2)
+  await root.locator(".personRow").first().click()
+  await root.locator(".personRow").last().click()
+  assert.equal(await root.locator(".sheet").count(),0)
+  assert.equal(await root.locator(".personRow").count(),3)
+  assert.equal(await root.locator("[name=who]").inputValue(),"")
+  assert.equal(await root.locator("nav button").count(),2)
+  const list=await root.locator("nav option").evaluateAll(opts=>opts.slice(1).map(o=>o.value))
+  assert.equal(list.length,n-2)
+  for(let i=0;i<n;i++){
+   if(i<2)await root.locator("nav button").nth(i).click()
+   else await root.locator("nav select").selectOption(list[i-2])
+   assert.equal(await root.locator(".error").count(),0)
+   if(i===1){assert.equal(await root.locator(".grid").first().locator("button").count(),data.days.length);await root.locator(".grid button").first().click()}
   }
  }
- await p.locator('[data-v=settings]').click()
+ await p.locator("nav select").selectOption("settings")
+ for(const theme of ["night","paper","sage","auto"]){
+  await p.locator("[name=theme]").selectOption(theme)
+  assert.equal(await p.locator("main").getAttribute("data-theme"),theme)
+ }
  await p.locator("details summary").first().click()
  await p.locator("form[data-k='person.anna'] [name=tolerance]").fill("12")
  await p.locator("form[data-k='person.anna'] button").click()
@@ -44,11 +67,15 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  const form=p.locator("form#person[data-k='']")
  await form.locator("[name=entity]").selectOption("person.demo")
  await form.locator("[name='zone.home']").selectOption("other")
+ assert.equal(await form.locator(".schedule").isVisible(),false)
+ await form.locator("[name='zone.home']").selectOption("work")
+ assert.equal(await form.locator(".schedule").isVisible(),true)
+ await form.locator("[name='zone.home']").selectOption("other")
  await form.locator("button").click()
  const demo=await page.evaluate(()=>sent.filter(m=>m.op==="settings").at(-1).args.config.people["person.demo"])
  assert.deepEqual(demo.zones,{"zone.home":"other"})
  assert.deepEqual(demo.sources,["person.demo"])
- await p.locator('[data-v=history]').click()
+ await p.locator("nav select").selectOption("history")
  await p.locator('[data-a=visit]').first().click()
  await p.locator("#visit [name=note]").fill("Kontrola")
  await p.locator("#visit button[type=submit]").click()

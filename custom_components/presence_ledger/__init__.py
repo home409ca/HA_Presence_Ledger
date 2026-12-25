@@ -43,14 +43,16 @@ class Runtime:
             if self.stopped:
                 return
             states={}
+            reported={}
             for e in self.ids:
                 s=self.hass.states.get(e)
                 if s and s.state not in ("unknown","unavailable"):
+                    reported[e]=int(s.last_reported.timestamp())
                     states[e]=s.name if e.startswith("zone.") else s.state
             now=int(time.time())
             if not force and states==self.states and self.last and now-self.last<10:
                 return
-            await self.hass.async_add_executor_job(self.ledger.tick,states,now,restart)
+            await self.hass.async_add_executor_job(self.ledger.tick,states,now,restart,reported)
             self.states,self.last=states,now
             for fn in tuple(self.listeners):
                 fn()
@@ -110,7 +112,7 @@ async def async_setup_entry(hass,entry):
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL+"?v=0.1.1",require_admin=True)
+        module_url=URL+"?v=0.1.2",require_admin=True)
     run.listen()
     entry.async_on_unload(lambda: run.unsubscribe())
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))

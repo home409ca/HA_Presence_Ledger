@@ -40,8 +40,8 @@ def work(day,p,visits,change,previous=""):
             else:
                 segments.append([a,b])
     raw = sum(b-a for a,b in segments)//60
-    norm = max(0,(end-start)//60-p["pause"])
-    credit = max(0,raw-p["pause"])
+    norm = max(0,(end-start)//60)
+    credit = raw
     first,last = (segments[0][0],segments[-1][1]) if segments else (None,None)
     shift = (first-start)//60 if first and plan else None
     tol = p["tolerance"]
@@ -55,17 +55,21 @@ def work(day,p,visits,change,previous=""):
         status = "shift" if abs(shift)>tol else "standard"
     else:
         status = "short" if credit < norm else "long"
+    if status=="missing" and change.get("auto_outside")==plan:
+        status="absent"
+    if not plan and segments and not uncertain:
+        status="extra"
     status = change.get("status") or status
     credit = change.get("credit",credit)
     delta = credit-norm
     if status in ("missing","incomplete","review"):
         delta = None
-    elif status in ("off","leave","sick","holiday","absent","other") and not p["count_absence"]:
+    elif status in ("off","leave","sick","holiday","other","remote","trip"):
         delta = 0
-    needs = status in ("incomplete","review","missing") or (p["approve"] and not change.get("approved") and bool(plan or segments))
+    needs = status in ("incomplete","review","missing")
     return dict(day=str(day),plan=plan,first=first,last=last,raw=raw,credit=credit,
                 norm=norm,shift=shift,delta=delta,status=status,review=needs,
-                posted=0 if needs else (delta or 0),note=change.get("note",""),manual=bool(change))
+                posted=0 if needs else (delta or 0),note=change.get("note",""),manual=bool(change) and "auto_outside" not in change)
 
 
 def balance(rows,p):
@@ -83,7 +87,7 @@ def balance(rows,p):
 
 def care(day,rule,visits,change,now):
     row = dict(day=str(day),zone=rule["zone"],first=None,last=None,driver="",collector="",
-               status="missing",note=change.get("note",""),manual=bool(change))
+               status="missing",note=change.get("note",""),manual=bool(change) and "auto_outside" not in change)
     if change:
         row.update(change)
     else:
@@ -153,14 +157,28 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         a,b = instant(day),instant(day+DAY)
         result["days"].append(dict(day=str(day),weekday=day.weekday(),start=a,end=b))
         day+=DAY
+    result["ordinary"]=[]
+    for v in result["visits"]:
+        if v["kind"]!="other" or v["quality"] in ("review","interrupted"):
+            continue
+        for d in result["days"]:
+            start=max(d["start"],v["start"])
+            stop=min(d["end"],v["end"] or now,now)
+            if stop>start:
+                result["ordinary"].append(dict(day=d["day"],person=v["person"],zone=v["zone"],seconds=stop-start))
+    grouped={}
+    for row in result["ordinary"]:
+        group=(row["day"],row["person"],row["zone"])
+        grouped[group]=grouped.get(group,0)+row["seconds"]
+    result["ordinary"]=[dict(day=d,person=k,zone=z,minutes=seconds//60) for (d,k,z),seconds in sorted(grouped.items())]
     for k,p in c["people"].items():
         if (person and k!=person) or ("work" not in p["zones"].values() and not any(v["person"]==k and v["kind"]=="work" for v in data)):
             continue
         rows=[]
         own=[v for v in data if v["person"]==k and v["kind"]=="work"]
         first = min([begin]+[local(v["start"]).date() for v in own]+[date.fromisoformat(d) for who,d in edits if who==k])
-        day = first if p["carry"] else period(begin,p)
-        day = max(day,first)
+        p=dict(p,period="month",compensate=True,carry=False)
+        day = max(period(begin,p),first)
         index=0
         while day<=min(finish,today):
             prev=day-DAY
@@ -177,12 +195,29 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
                 r=work(day,p,near,edits.get((k,str(day)),{}),prior)
             except ValueError:
                 r=work(day,p,near,{"plan":"","status":"review","note":"Sprawdź godzinę zmiany czasu"})
+            if r["plan"] and not r["manual"] and now < bounds(day,r["plan"])[1]:
+                r.update(status="ongoing",delta=None,posted=0,review=False)
+            elif r["status"]=="incomplete" and any(v["quality"]=="open" and not v["end"] and local(v["start"]).date()==day for v in near):
+                r.update(status="ongoing",review=False)
             rows.append(dict(person=k,**r))
             day+=DAY
         balance(rows,p)
         visible=[r for r in rows if r["day"]>=str(begin)]
         result["work"].extend(visible)
-        result["totals"][k]=summarize(visible)
+        totals=summarize(visible)
+        month=[r for r in rows if r["period"]==totals["period"]]
+        totals.update(absent_dates=[r["day"] for r in visible if r["status"]=="absent"],
+                      unknown_dates=[r["day"] for r in visible if r["review"]],
+                      short_dates=[r["day"] for r in visible if r["status"]=="short"],
+                      unknown_month=sum(r["review"] for r in month),
+                      settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in month))
+        planned={d["day"] for d in result["days"]
+                 if edits.get((k,d["day"]),{}).get("plan",p["schedule"][d["weekday"]])
+                 and edits.get((k,d["day"]),{}).get("status") not in ("off","holiday","leave","sick","remote","trip","other")}
+        attendance={r["day"] for r in visible if r["first"] is not None}
+        totals.update(planned=len(planned),attended=len(attendance & planned),
+                      extra=len(attendance-planned))
+        result["totals"][k]=totals
     by_day = {}
     for visit in data:
         if visit["start"]>=lo:
@@ -199,7 +234,16 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
             row=care(date.fromisoformat(d["day"]),r,candidates,edits.get((k,d["day"]),{}),now)
             rows.append(dict(person=k,**row))
         result["care"].extend(rows)
-        result["totals"][k]=summarize(rows)
+        planned={d["day"] for d in result["days"]
+                 if d["weekday"] in r.get("weekdays",[0,1,2,3,4])
+                 and edits.get((k,d["day"]),{}).get("status")!="closed"}
+        attendance={v["day"] for v in rows if v["first"] is not None and v["status"]!="review"}
+        result["totals"][k]=dict(summarize(rows),planned=len(planned),
+            attended=len(attendance & planned),extra=len(attendance-planned),
+            absent_dates=[v["day"] for v in rows if v["status"]=="absent"])
+        for v in rows:
+            if v["status"]=="missing" and v["day"] not in planned:
+                v["status"]="off"
     result["edits"]={k+"|"+d:v for (k,d),v in edits.items() if str(begin)<=d<=str(finish) and (not person or person==k)}
     return result
 

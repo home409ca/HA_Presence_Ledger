@@ -41,7 +41,7 @@ class WorkTests(unittest.TestCase):
     def test_breaks_and_union(self):
         rows=[visit("07:00","10:00"),visit("09:00","11:00"),visit("12:00","15:00")]
         r=work(D,dict(P,pause=30),rows,{})
-        self.assertEqual((r["raw"],r["credit"],r["delta"]),(420,390,-60))
+        self.assertEqual((r["raw"],r["credit"],r["delta"]),(420,420,-60))
 
     def test_custom(self):
         self.assertEqual(work(D,P,[visit("09:00","12:00")],{"plan":"09:00-12:00"})["delta"],0)
@@ -200,9 +200,9 @@ class DbTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stamp("2026-03-29T02:30+01:00")
 
-    def test_day_approval(self):
+    def test_legacy_approval_ignored(self):
         p=dict(P,approve=True)
-        self.assertEqual(work(D,p,[visit("07:00","16:00")],{})["posted"],0)
+        self.assertEqual(work(D,p,[visit("07:00","16:00")],{})["posted"],60)
         self.assertEqual(work(D,p,[visit("07:00","16:00")],{"approved":True})["posted"],60)
 
     def test_multi_tracker_conflict(self):
@@ -240,6 +240,72 @@ class DbTests(unittest.TestCase):
             add(db,A,"zone.home","other",T+7200,None,A,"open")
         r=self.l.request("read",dict(self.query,person=A,zone="zone.home"),T+10800)["zone_totals"][0]
         self.assertEqual((r["minutes"],r["current"],r["count"],r["uncertain"]),(90,60,2,1))
+
+    def test_absence_requires_continuous_signal(self):
+        for minute in range(7*60,15*60+1):
+            t=T+minute*60
+            self.l.tick({A:"home",Z:"Praca"},t,reported={A:t})
+        r=self.l.request("read",self.query,T+16*3600)["work"][0]
+        self.assertEqual((r["status"],r["balance"]),("absent",-480))
+        self.l.request("day",dict(person=A,day=str(D),status="leave",note="urlop"),T+60000)
+        self.assertEqual(self.l.request("read",self.query,T+60000)["work"][0]["balance"],0)
+
+    def test_stale_source_never_causes_debt(self):
+        for minute in range(420,901):
+            t=T+minute*60
+            self.l.tick({A:"home",Z:"Praca"},t,reported={A:T+420*60})
+        r=self.l.request("read",self.query,T+60000)["work"][0]
+        self.assertEqual((r["status"],r["balance"]),("missing",0))
+
+    def test_ongoing_and_weekend(self):
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+7*3600,T+10*3600,A)
+            add(db,A,Z,"work",T+5*86400+3600,T+5*86400+5*3600,A)
+        r=self.l.request("read",self.query,T+11*3600)["work"][0]
+        self.assertEqual((r["status"],r["balance"]),("ongoing",0))
+        result=self.l.request("read",dict(self.query,to=str(D+DAY*5)),T+6*86400)
+        self.assertEqual(result["work"][-1]["status"],"extra")
+        self.assertEqual(result["totals"][A]["balance"],-60)
+
+    def test_home_midnight_split(self):
+        with transaction(self.path) as db:
+            add(db,A,"zone.home","other",T+23*3600,T+26*3600,A)
+        r=self.l.request("read",dict(self.query,to=str(D+DAY)),T+27*3600)
+        self.assertEqual([x["minutes"] for x in r["ordinary"]],[60,120])
+
+    def test_family_ratio_and_separate_balances(self):
+        first=date(2026,2,1)
+        cfg=dict(CFG,people={A:P,B:dict(Q,zones={C:"care",Z:"work"})})
+        self.l.request("settings",dict(config=cfg,previous=CFG),T)
+        with transaction(self.path) as db:
+            for i in range(28):
+                d=first+DAY*i
+                if d.weekday()>=5:
+                    continue
+                add(db,A,Z,"work",instant(d,"07:00"),instant(d,"14:00" if i==1 else "15:00"),A)
+                add(db,B,Z,"work",instant(d,"07:00"),instant(d,"16:00" if i==1 else "15:00"),B)
+                if i not in (2,3):
+                    add(db,A,C,"care",instant(d,"06:30"),instant(d,"06:40"),A)
+                    if i!=4:
+                        add(db,B,C,"care",instant(d,"16:30"),instant(d,"16:40"),B)
+        query={"from":str(first),"to":"2026-02-28"}
+        now=instant(first+28*DAY)
+        t=self.l.request("read",query,now)["totals"]
+        self.assertEqual((t[A]["balance"],t[B]["balance"]),(-60,60))
+        self.assertEqual((t["child.a"]["attended"],t["child.a"]["planned"]),(18,20))
+        self.l.request("day",dict(person="child.a",day="2026-02-03",status="closed",note="Zamknięte"),now)
+        child=self.l.request("read",dict(query,person="child.a"),now)["totals"]
+        self.assertEqual(list(child),["child.a"])
+        self.assertEqual((child["child.a"]["attended"],child["child.a"]["planned"]),(18,19))
+
+    def test_on_site_vs_plan(self):
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+7*3600,T+15*3600,A)
+            add(db,A,Z,"work",T+5*86400+3600,T+5*86400+5*3600,A)
+        totals=self.l.request("read",dict(self.query,to=str(D+DAY*6)),T+7*86400)["totals"][A]
+        self.assertEqual((totals["attended"],totals["planned"],totals["extra"]),(1,5,1))
+        self.assertEqual(totals["balance"],240)
+        self.assertEqual(totals["unknown_month"],4)
 
     def test_csv(self):
         self.assertIn("'=TEST",export([dict(note="=TEST")]))

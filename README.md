@@ -1,16 +1,25 @@
 # HA Presence Ledger
 
-**0.1.1 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+**0.1.2 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
 
 Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
 
 **Stan weryfikacji.** Testy lokalne objęły silnik, bazę i widoki w przeglądarce z symulowanym hostem. Instalacja HACS, prawdziwy Config Flow, panel w frontendzie HA i logi serwera wymagają próby na osobnej instancji. Zobacz [audyt](AUDYT.md).
 
+## Pulpit rodzinny
+
+Wybierz **Wszyscy** albo pojedynczą osobę. Widok **Skrót** pokazuje dni obecności w stosunku do planu całego wybranego okresu, również gdy miesiąc jeszcze trwa. Dodatkowe dni są osobno. Kliknij wiersz osoby, aby rozwinąć kalendarz pod jej nazwą. Ponowne kliknięcie zwija wiersz. Możesz rozwinąć kilka osób naraz. Kliknij dzień, żeby zobaczyć jego szczegóły. **Standard** dodaje daty i kalendarze. **Szczegóły** dodają dzienne tabele. Więcej → Ustawienia pozwala ustawić motyw i układ panelu na danym urządzeniu. Karta ma własny edytor. Własny układ kalendarza jest widoczny w poziomach Standard i Szczegóły.
+
+- **Praca** – dzień z domkniętym pobytem w planowany dzień liczy się do frekwencji nawet przy niedoborze. Zielony oznacza pełny dzień, żółty krótszy lub niekompletny, czerwony nieobecność, limonkowy pracę w dniu bez planu. Dzień wolny pozostaje bez wypełnienia. Obrys oznacza brak danych. Grafik jest widoczny tylko przy wyborze strefy pracy.
+- **Nieobecność** – integracja rozpoznaje brak wizyty po zakończeniu regularnej zmiany, jeżeli przez cały plan obserwowała zgodne, aktualne raporty spoza stref pracy. Przerwa pomiędzy sprawdzeniami powyżej minuty, brak strefy, niedostępność lub zbyt stary raport (domyślnie ponad 30 min) uniemożliwiają rozpoznanie. Dane sprzed uruchomienia monitorowania nie są rekonstruowane. Potwierdzona nieobecność pomniejsza saldo o normę. Lokalizacja nie rozpoznaje urlopu, świąt, pracy zdalnej ani delegacji. Zaznacz je w Korektach, aby wyłączyć dzień z rozliczenia obecności na miejscu. To szacunek na podstawie stref.
+- **Opieka** – do licznika wchodzi dzień z jednoznacznym przywiezieniem, także przed odbiorem. Domyślne dni planu to poniedziałek–piątek. Ustaw je w profilu dziecka. W Korektach opcja „Placówka zamknięta” wyłącza datę z planu. Brak danych nie jest nieobecnością.
+- **Dom i inne miejsca** – suma za dzień z podziałem o lokalnej północy. Szczegóły pokazują wszystkie dni wybranego zakresu, a Historia także przedziały.
+
 ## Zmiana osób i stref od wersji 0.1.1
 
 Po aktualizacji uruchom ponownie HA i odśwież przeglądarkę. Otwórz **Ustawienia → Urządzenia i usługi → HA Presence Ledger → Konfiguruj** przy istniejącym wpisie. Wybierz nową lub obecną osobę. Zaznacz wszystkie strefy, które mają pozostać monitorowane. Dla Dom (zone.home) wybierz Zwykły pobyt. Puste trackery oznaczają użycie encji osoby. Powtórz dla każdej kolejnej osoby.
 
-Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwiń jej profil. Po zapisaniu sprawdź **Pulpit → Czas w strefach**. Wybierz Dzisiaj, Tydzień lub Miesiąc. Suma obejmuje potwierdzone odcinki i aktualny pobyt w granicach wybranego okresu. Nie obejmuje niepewnych wpisów po restarcie ani czasu sprzed rozpoczęcia monitorowania. Zmiana ustawień nie usuwa zapisanych pobytów. Pozostaw istniejącą bazę SQLite.
+Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwiń jej profil. Po zapisaniu sprawdź **Pulpit → Pobyty** lub **Historia**. Wybierz Dzisiaj, Tydzień lub Miesiąc. Suma obejmuje potwierdzone odcinki i aktualny pobyt w granicach wybranego okresu. Nie obejmuje niepewnych wpisów po restarcie ani czasu sprzed rozpoczęcia monitorowania. Zmiana ustawień nie usuwa zapisanych pobytów. Pozostaw istniejącą bazę SQLite.
 
 ## Instalacja na kopii HA
 
@@ -39,13 +48,19 @@ period: current_month
 show_person_selector: true
 show_tabs: true
 show_chart: true
-show_activity: true
+show_activity: false
+level: brief
+theme: auto
+layout: simple
 ```
 
 | Parametr | Wartości |
 | --- | --- |
 | person | `all`, `selector`, stabilny klucz np. `person.anna` lub klucz dziecka z edytora |
 | view | `overview`, `calendar`, `timeline`, `report`, `family`, `review` |
+| level | `brief`, `normal`, `detail` |
+| theme | `auto`, `paper`, `night`, `sage` |
+| layout | `simple`, `compact`, `calendar` |
 | period | `current_week`, `current_month`, `today` |
 
 **Do sprawdzenia** zbiera niepewne pobyty oraz wymagające uwagi dni. W panelu można przejść bezpośrednio do korekty. W kalendarzu kliknij dzień. W historii wybierz osobę, zakres, strefę i typ. W zakładce Korekty najpierw wybierz osobę i dzień. Puste wyjście tworzy otwarty pobyt, który zostanie porównany ze stanem HA. Przed usunięciem lub skróceniem retencji wykonaj eksport. Wybierz zakres do 367 dni, osobę i typ pliku. Dla dłuższego okresu wykonaj kilka eksportów. CSV używa UTF-8 z BOM, średnika i minut. Znaczniki czasu z przesunięciem rozróżniają czas letni i zimowy.
@@ -54,8 +69,8 @@ show_activity: true
 
 1. SQLite działa w `/config/.storage/presence_ledger.sqlite` niezależnie od Recordera. Transakcje wykonuje executor HA. Schemat 0 → 1 tworzy tabele ustawień, pobytów i korekt dziennych. Nowszy nieznany schemat blokuje otwarcie. Obliczenia raportów odbywają się na żądanie. Baza nie zawiera współrzędnych. Nie udostępniaj jej ani eksportów w Git. Sprawdź obecność pliku w kopii konfiguracji i odtworzenie na kopii HA. Przed ręcznym kopiowaniem zatrzymaj HA.
 2. Sumowane są domknięte, rozłączne fragmenty pobytów typu praca. Nakładanie kilku stref liczy się raz. Początek i koniec pozostają widoczne. Surowe minuty dotyczą zamkniętych odcinków. Otwarty lub przerwany dzień nie daje automatycznego salda.
-3. Przerwa poza strefą jest wyłączona. Opcjonalna stała przerwa zmniejsza plan i zaliczenie. Jeżeli przerwa została już odjęta przez wyjście, pozostaw wartość 0. Tolerancja porównuje czas z normą albo oba końce z planem przy niewielkiej przerwie. Przy tolerancji 15 minut pobyt 06:45–15:05 daje 500 minut obecności i 480 zaliczonych. Pobyt 06–14 oznacza pełny dzień z przesunięciem −60 minut względem 07–15.
-4. Brak wejścia oznacza brak danych. Nieobecność, urlop, święto, chorobowe i wolne zaznacza użytkownik. Można wliczać nieobecności do salda i wymagać zatwierdzenia. Bilans jest tygodniowy od poniedziałku, miesięczny lub liczony od wskazanej daty w cyklach o ustalonej liczbie dni. Po wyłączeniu kompensaty nadwyżka i niedobór są osobne. Przenoszenie obejmuje dostępną historię. Retencja ogranicza także przenoszone saldo.
+3. Pełny pobyt w pracy wlicza się do obecności. Czas poza strefą nie jest liczony. Tolerancja działa w obie strony. Przy 15 minutach pobyt 06:45–15:05 daje 500 minut obecności i 480 zaliczonych, a 07:10–15:00 daje 470 minut obecności i 480 zaliczonych. Ustaw 0, żeby rozliczać rzeczywiste minuty.
+4. Od wersji 0.1.2 rozliczenie jest automatyczne, miesięczne, osobno dla każdej osoby. Godziny w dniu bez planu kompensują braki w tym samym miesiącu. Saldo startuje od zera co miesiąc. Dla tygodnia i zakresu pokazuje wynik od początku miesiąca do ostatniego widocznego rozliczanego dnia. Dni bez wiarygodnych danych i trwające zmiany nie zmniejszają salda. Dawne opcje zatwierdzania, przerwy i okresu bilansowania są ignorowane również przy przeliczaniu historii. Przed aktualizacją wykonaj eksport.
 5. Zmiana np. 22:00-06:00 przypada na dzień rozpoczęcia. Do końca planu nocnego czas jest przypisany poprzedniej dacie. Późniejsze minuty należą do nowego dnia. Unikaj nakładających się planów. Czas zapisujemy jako sekundy UTC. Raporty dotyczą Europe/Warsaw. Przy korekcie nieistniejąca godzina jest odrzucana, podczas powtórzonej godziny wybierz czas letni lub zimowy. Niejednoznaczna granica grafiku domyślnie oznacza pierwsze wystąpienie.
 6. Wizyta rodzica musi trwać co najmniej ustawione minimum i przejść stabilizację. Odbiór jest liczony od wejścia opiekuna. Krótki powrót nie tworzy drugiego zdarzenia. Wspólne wizyty, sprzeczne okna lub nadmiernie długi pobyt wymagają kontroli. Bez odbioru czas dziecka jest niekompletny. Korekta dnia ma pierwszeństwo. Wyniki wnioskowane są przeliczane z historii opiekunów. Usunięcie rodzica może zmienić historię dziecka. Usunięcie historii dziecka ustala granicę ponownego wnioskowania.
 7. Zmiana wyświetlanej nazwy nie zmienia klucza. Po zmianie identyfikatora osoby wybierz jej nową encję w dotychczasowym profilu. Po zmianie identyfikatora strefy przypisz nową strefę i zaktualizuj reguły. Stare wpisy zachowują dawny identyfikator. Zmiana grafiku i reguł przelicza także wcześniejsze dni. Utrwal szczególne dni wyjątkami lub wykonaj eksport przed zmianą.
@@ -82,7 +97,7 @@ data:
 response_variable: ledger
 ```
 
-Dla `csv` dodaj `table` o wartości `visits`, `work` lub `care`. Operacja `visit` wymaga person, zone, start, opcjonalnego end i note. Przy edycji podaj też id i original_end z odczytu. Daty wpisuj jako czas lokalny ISO, np. `2026-01-05T07:00`. Operacja `day` przyjmuje person, day, status, note i opcjonalnie plan, credit w minutach oraz approved. Przykładowy status urlopu to `leave`. Nie umieszczaj danych osobowych w publicznych logach automatyzacji.
+Dla `csv` dodaj `table` o wartości `visits`, `work` lub `care`. Operacja `visit` wymaga person, zone, start, opcjonalnego end i note. Przy edycji podaj też id i original_end z odczytu. Daty wpisuj jako czas lokalny ISO, np. `2026-01-05T07:00`. Operacja `day` przyjmuje person, day, status, note i opcjonalnie plan, credit w minutach. Przykładowy status urlopu to `leave`. Nie umieszczaj danych osobowych w publicznych logach automatyzacji.
 
 ## Testy i publikacja
 
