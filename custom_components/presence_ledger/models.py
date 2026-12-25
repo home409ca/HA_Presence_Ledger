@@ -66,6 +66,7 @@ def validate(c):
         check(re.fullmatch(r"person\.[a-z0-9_]+", key) and re.fullmatch(r"person\.[a-z0-9_]+", p["entity"]))
         check(isinstance(p["sources"], list) and p["sources"] and all(
             re.fullmatch(r"(person|device_tracker)\.[a-z0-9_]+", s) for s in p["sources"]))
+        check(p["zones"],"Wybierz co najmniej jedną strefę. Dla domu wybierz Zwykły pobyt.")
         check(p["zones"] and all(re.fullmatch(r"zone\.[a-z0-9_]+", z) and
               v in ("work","care","other") for z,v in p["zones"].items()))
         check(isinstance(p["schedule"],list) and len(p["schedule"]) == 7)
@@ -81,7 +82,7 @@ def validate(c):
         date.fromisoformat(p["anchor"])
     for key,r in c["children"].items():
         check(re.fullmatch(r"child\.[a-z0-9_]+",key) and 0 < len(r["name"].strip()) <= 80)
-        check(isinstance(r["parents"],list) and r["parents"] and all(c["people"][k]["zones"].get(r["zone"]) == "care" for k in r["parents"]))
+        check(isinstance(r["parents"],list) and r["parents"] and all(c["people"][k]["zones"].get(r["zone"]) == "care" for k in r["parents"]),"Najpierw zmień reguły opieki dziecka powiązane z tą strefą.")
         number(r["min"],1,120)
         number(r["max"],r["min"],720)
         number(r["return"],0,180)

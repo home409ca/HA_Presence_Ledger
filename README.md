@@ -1,10 +1,16 @@
 # HA Presence Ledger
 
-**0.1.0 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+**0.1.1 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
 
 Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
 
 **Stan weryfikacji.** Testy lokalne objęły silnik, bazę i widoki w przeglądarce z symulowanym hostem. Instalacja HACS, prawdziwy Config Flow, panel w frontendzie HA i logi serwera wymagają próby na osobnej instancji. Zobacz [audyt](AUDYT.md).
+
+## Zmiana osób i stref od wersji 0.1.1
+
+Po aktualizacji uruchom ponownie HA i odśwież przeglądarkę. Otwórz **Ustawienia → Urządzenia i usługi → HA Presence Ledger → Konfiguruj** przy istniejącym wpisie. Wybierz nową lub obecną osobę. Zaznacz wszystkie strefy, które mają pozostać monitorowane. Dla Dom (zone.home) wybierz Zwykły pobyt. Puste trackery oznaczają użycie encji osoby. Powtórz dla każdej kolejnej osoby.
+
+Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwiń jej profil. Po zapisaniu sprawdź **Pulpit → Czas w strefach**. Wybierz Dzisiaj, Tydzień lub Miesiąc. Suma obejmuje potwierdzone odcinki i aktualny pobyt w granicach wybranego okresu. Nie obejmuje niepewnych wpisów po restarcie ani czasu sprzed rozpoczęcia monitorowania. Zmiana ustawień nie usuwa zapisanych pobytów. Pozostaw istniejącą bazę SQLite.
 
 ## Instalacja na kopii HA
 

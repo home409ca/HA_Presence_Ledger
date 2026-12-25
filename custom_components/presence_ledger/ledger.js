@@ -2,7 +2,7 @@
 const views={overview:"Pulpit",calendar:"Kalendarz",timeline:"Oś czasu",report:"Raport",family:"Rodzina",review:"Do sprawdzenia"}
 const pages={...views,history:"Historia",work:"Praca",care:"Opieka",edit:"Korekty",settings:"Ustawienia",csv:"Eksport"}
 const labels={standard:"Zgodnie z planem",shift:"Przesunięcie",short:"Krótszy",long:"Dłuższy",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
-const kinds={work:"Praca",care:"Opieka",other:"Inne"}
+const kinds={other:"Zwykły pobyt (np. Dom)",work:"Praca",care:"Opieka"}
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
 const options=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${esc(k)}" ${(Array.isArray(v)?v.includes(k):v===k)?"selected":""}>${esc(t)}</option>`).join("")
 const sel=(n,t,o,v,m=false)=>`<label>${t}<select name="${n}" ${m?"multiple":""}>${options(o,v)}</select></label>`
@@ -92,6 +92,13 @@ class LedgerCard extends HTMLElement{
  status(k){return `<i class="dot ${esc(k)}"></i>${esc(labels[k]||k)}`}
  visitTable(rows){return this.table("Osoba|Strefa|Wejście|Wyjście|Stan|Źródło|Notatka|",rows.slice().reverse().map(v=>[this.who(v.person),esc(this.name(v.zone)),warsaw(v.start).replace("T"," "),v.end?warsaw(v.end).replace("T"," "):"—",this.status(v.quality),esc(v.source),esc(v.note),this.full?btn("visit","Edytuj",v.id):""]))}
  daily(rows){return this.table("Data|Osoba|Plan / opieka|Od – do|Obecność|Zaliczone|Przesunięcie|Odchylenie|Saldo|Stan|Powód|",rows.map(r=>[r.day,this.who(r.person),r.zone?this.who(r.driver)+" → "+this.who(r.collector):esc(r.plan),clock(r.first)+" – "+clock(r.last),hm(r.raw),hm(r.credit),hm(r.shift),hm(r.delta),hm(r.balance),this.status(r.status)+(r.manual?" · ręcznie":"")+(r.review?" ⚑":""),esc(r.note),this.full?btn("day","Korekta",r.person+"|"+r.day):""]))}
+ zoneSummary(){
+  const rows=this.data.zone_totals||[]
+  if(!rows.length)return ""
+  return "<h3>Czas w strefach · "+esc(this.from)+" – "+esc(this.to)+"</h3>"+this.table("Osoba|Strefa|Łącznie (h:mm)|W tym teraz|Pobyty|Do sprawdzenia",rows.map(r=>[
+   this.who(r.person),esc(this.name(r.zone)),r.count?hm(r.minutes):"—",r.active?hm(r.current):"—",r.count,r.uncertain
+  ]))+"<small>Łącznie z trwającym pobytem w wybranym okresie. Niepewne pobyty pominięto.</small>"
+ }
  overview(){
   let d=this.data,s=""
   for(const [k,t] of Object.entries(d.totals)){
@@ -100,7 +107,7 @@ class LedgerCard extends HTMLElement{
    s+=`<h3>${this.who(k)}</h3><div class="tiles">${Object.entries(tiles).map(([l,x])=>'<div class="tile"><small>'+l+'</small><b>'+x+'</b></div>').join("")}</div>`
    if(t.period)s+="<small>Bilans od "+t.period+" · do sprawdzenia "+t.review+"</small>"
   }
-  return s+"<h3>Trwające pobyty</h3>"+this.visitTable(d.active)+(this.c.show_activity===false?"":"<h3>Ostatnie pobyty</h3>"+this.visitTable(d.visits.slice(-5)))
+  return this.zoneSummary()+s+"<h3>Trwające pobyty</h3>"+this.visitTable(d.active)+(this.c.show_activity===false?"":"<h3>Ostatnie pobyty</h3>"+this.visitTable(d.visits.slice(-5)))
  }
  calendar(){
   let d=this.data,rows=[...d.work,...d.care]
@@ -122,7 +129,7 @@ class LedgerCard extends HTMLElement{
    case "overview":return this.overview()
    case "calendar":return this.calendar()
    case "timeline":return this.timeline()
-   case "history":return sel("zone","Strefa",{"":"Wszystkie",...this.entities("zone",d.visits.map(v=>v.zone))},this.zone)+sel("kind","Typ",{"":"Wszystkie",...kinds},this.kind)+this.visitTable(d.visits)
+   case "history":return sel("zone","Strefa",{"":"Wszystkie",...this.entities("zone",d.visits.map(v=>v.zone))},this.zone)+sel("kind","Typ",{"":"Wszystkie",...kinds},this.kind)+this.zoneSummary()+this.visitTable(d.visits)
    case "family":return Object.entries(this.cfg.people).filter(([k])=>!this.person||this.person===k).map(([k,p])=>"<section><b>"+this.who(k)+"</b> · "+(p.active?p.sources.map(s=>esc(({home:"Dom",not_home:"Poza strefą"})[d.states[s]]||d.states[s]||"Brak danych")).join(" / "):"Wyłączono")+"</section>").join("")+"<h3>Opieka</h3>"+this.daily(d.care.filter(r=>r.day===this.day)) + this.details()
    case "review":return "<h3>Niepewne pobyty</h3>"+this.visitTable(d.visits.filter(v=>["interrupted","review"].includes(v.quality)))+"<h3>Dni wymagające uwagi</h3>"+this.daily([...d.work,...d.care].filter(r=>r.review||["review","incomplete"].includes(r.status)))
    case "report":return this.overview()+(this.c.show_chart===false?"":"<h3>Obecność dzienna</h3>"+[...d.work,...d.care].filter(r=>r.raw).map(r=>`<p>${r.day} · ${this.who(r.person)} · ${hm(r.raw)}</p><div class="bar" style="width:${Math.min(100,r.raw/14.4)}%"></div>`).join(""))+this.daily([...d.work,...d.care])+this.exports()
@@ -151,7 +158,7 @@ class LedgerCard extends HTMLElement{
  settings(){
   const c=this.cfg
   let adults=Object.fromEntries(Object.keys(c.people).map(k=>[k,this.names[k]]))
-  let s='<section><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
+  let s='<section><b>Osoby i strefy · 0.1.1</b><p>Rozwiń osobę, aby zmienić strefy, lub wybierz „Dodaj osobę”. Przy Dom wybierz „Zwykły pobyt” i zapisz osobę.</p><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
   for(let [k,p] of [...Object.entries(c.people),["",null]]){
    let q=p||{zones:{},sources:[],active:true,schedule:["","","","","","",""],tolerance:15,pause:0,period:"month",length:28,anchor:"2024-01-01",compensate:true}
    s+='<details><summary>'+(k?this.who(k):"+ Dodaj osobę")+'</summary><form id="person" data-k="'+esc(k)+'">'+sel("entity","Osoba HA",this.entities("person",q.entity?[q.entity]:[]),q.entity)+flag("active","Monitoruj",q.active)+'<hr><b>Trackery · puste oznacza encję osoby</b><hr>'
@@ -206,8 +213,11 @@ class LedgerCard extends HTMLElement{
   await this.fetchData()
  }
  async submit(f){
-  let a=Object.fromEntries(new FormData(f)),k=f.dataset.k,c=structuredClone(this.cfg)
-  for(let t of f.elements){if(t.type==="number")a[t.name]=t.value===""?null:Number(t.value);if(t.type==="checkbox")a[t.name]=t.checked}
+  const a={}, k=f.dataset.k, c=JSON.parse(JSON.stringify(this.cfg))
+  for(const t of f.querySelectorAll("input[name],select[name]")){
+   if(t.disabled)continue
+   a[t.name]=t.type==="checkbox"?t.checked:t.type==="number"?(t.value===""?null:Number(t.value)):t.value
+  }
   for(let n of ["start","end","first","last"])if(a[n]&&a[n+"Offset"])a[n]+=a[n+"Offset"]
   if(f.id==="day")await this.api("day",{...a,person:this.person,day:this.day})
   else if(f.id==="visit"){await this.api("visit",{...a,id:this.uid,original_end:this.data.visits.find(x=>x.id===this.uid)?.end,person:this.person});this.uid=null}
@@ -215,17 +225,23 @@ class LedgerCard extends HTMLElement{
   else{
    if(f.id==="global"){if(+a.retention&&(!c.retention||+a.retention<c.retention)&&!confirm("Starsze dane zostaną usunięte przy kolejnym czyszczeniu. Czy wykonano eksport?"))return;Object.assign(c,a,{retention:Number(a.retention)})}
    if(f.id==="person"){
-    if(!k&&c.people[a.entity])throw Error("Osoba jest już dodana")
+    if(!a.entity)throw Error("Wybierz osobę z Home Assistant.")
+    if(Object.entries(c.people).some(([id,p])=>id!==k&&(id===a.entity||p.entity===a.entity)))throw Error("Ta osoba jest już dodana. Rozwiń jej profil powyżej i zmień strefy.")
     let p={zones:{},sources:[],schedule:[]}
     for(let [n,v] of Object.entries(a)){if(n.startsWith("zone.")){if(v)p.zones[n]=v}
      else if(n.startsWith("device_tracker.")){if(v)p.sources.push(n)}
      else if(/^s[0-6]$/.test(n))p.schedule.push(v.trim())
      else p[n]=v}
+    if(!Object.keys(p.zones).length)throw Error("Wybierz przynajmniej jedną strefę. Dla domu wybierz Zwykły pobyt.")
     if(!p.sources.length)p.sources=[p.entity]
     c.people[k||p.entity]=p
    }
    if(f.id==="child"){a.parents=[];for(let n of Object.keys(c.people)){if(a[n])a.parents.push(n);delete a[n]}c.children[k||"child."+Array.from(crypto.getRandomValues(new Uint32Array(3))).join("_")]=a}
-   await this.api("settings",{previous:this.cfg,config:c})
+   try{await this.api("settings",{previous:this.cfg,config:c})}
+   catch(err){
+    if(!/method not implemented/i.test(String(err?.message||err)))throw err
+    throw Error("Serwer nie potwierdził zapisu. Odśwież panel i sprawdź ustawienia. Możesz też użyć opcji Konfiguruj w integracji HA.")
+   }
   }
   this.notice="Zapisano";await this.fetchData()
  }

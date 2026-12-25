@@ -27,5 +27,38 @@
     "abort": {
       "single_instance_allowed": "Already configured. Open the sidebar."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Add a person or edit their zones",
+        "description": "Choose an HA person. Existing schedules and history are preserved.",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "assign": {
+        "title": "{person}",
+        "data": {
+          "zones": "Monitored zones",
+          "sources": "Trackers (empty = person entity)",
+          "active": "Monitor"
+        }
+      },
+      "kind": {
+        "title": "{person} · {zone}",
+        "data": {
+          "kind": "Visit type"
+        }
+      }
+    },
+    "abort": {
+      "invalid_settings": "{error}",
+      "not_loaded": "Reload the integration.",
+      "conflict": "This ID is already in use."
+    },
+    "error": {
+      "required": "Choose a zone"
+    }
   }
 }

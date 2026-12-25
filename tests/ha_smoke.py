@@ -40,6 +40,19 @@ async def main():
                 {"operation":"read","data":{"from":"2026-01-01","to":"2026-01-31"}},
                 blocking=True,return_response=True)
             assert result["result"]["config"]["people"]["person.demo"]["zones"]=={"zone.biuro":"work"}
+            hass.states.async_set("person.second","home")
+            hass.states.async_set("zone.home","1",{"friendly_name":"Dom"})
+            options=hass.config_entries.options
+            flow=await options.async_init(entry.entry_id)
+            for step,values in [
+                ("init",{"person":"person.second"}),
+                ("assign",{"active":True,"zones":["zone.home"],"sources":[]}),
+                ("kind",{"kind":"other"}),
+            ]:
+                assert flow["step_id"]==step,flow
+                flow=await options.async_configure(flow["flow_id"],values)
+            assert flow["type"]==FlowResultType.CREATE_ENTRY,flow
+            assert entry.runtime_data.ledger.config["people"]["person.second"]["zones"]=={"zone.home":"other"}
             assert await hass.config_entries.async_reload(entry.entry_id)
             assert await hass.config_entries.async_unload(entry.entry_id)
         finally:

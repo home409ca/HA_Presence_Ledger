@@ -27,5 +27,38 @@
     "abort": {
       "single_instance_allowed": "Integracja już istnieje. Otwórz panel boczny."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dodaj osobę lub zmień jej strefy",
+        "description": "Wybierz osobę z HA. Istniejąca osoba zachowa historię i grafik.",
+        "data": {
+          "person": "Osoba"
+        }
+      },
+      "assign": {
+        "title": "{person}",
+        "data": {
+          "zones": "Monitorowane strefy",
+          "sources": "Trackery (puste = encja osoby)",
+          "active": "Monitoruj"
+        }
+      },
+      "kind": {
+        "title": "{person} · {zone}",
+        "data": {
+          "kind": "Typ pobytu"
+        }
+      }
+    },
+    "abort": {
+      "invalid_settings": "{error}",
+      "not_loaded": "Uruchom integrację ponownie.",
+      "conflict": "Ten identyfikator jest już używany w innym profilu."
+    },
+    "error": {
+      "required": "Wybierz strefę"
+    }
   }
 }

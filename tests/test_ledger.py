@@ -212,6 +212,35 @@ class DbTests(unittest.TestCase):
         self.l.tick(self.states,T+300)
         self.assertFalse(self.rows())
 
+    def test_add_home_and_change_zones(self):
+        who="person.demo"
+        new=profile(who,[],{"zone.home":"other"})
+        cfg=dict(CFG,people={**CFG["people"],who:new})
+        self.l.request("settings",dict(config=cfg,previous=CFG),T)
+        states={who:"home","zone.home":"Dom"}
+        self.l.tick(states,T)
+        self.l.tick(states,T+120)
+        def totals(now):
+            return self.l.request("read",dict(self.query,person=who,zone="zone.home"),now)["zone_totals"][0]
+        self.assertEqual(totals(T+3600)["current"],60)
+        states[who]="not_home"
+        self.l.tick(states,T+5400)
+        self.l.tick(states,T+5520)
+        cfg2=dict(cfg,people={**cfg["people"],who:dict(new,zones={Z:"other"})})
+        self.l.request("settings",dict(config=cfg2,previous=cfg),T+6000)
+        self.l=Ledger(self.path,CFG)
+        self.assertEqual(totals(T+7000)["minutes"],90)
+        self.assertFalse(totals(T+7000)["active"])
+        self.assertEqual(self.l.config["people"][who]["zones"],{Z:"other"})
+
+    def test_zone_summary(self):
+        with transaction(self.path) as db:
+            add(db,A,"zone.home","other",T-7200,T+1800,A)
+            add(db,A,"zone.home","other",T+3600,None,A,"interrupted")
+            add(db,A,"zone.home","other",T+7200,None,A,"open")
+        r=self.l.request("read",dict(self.query,person=A,zone="zone.home"),T+10800)["zone_totals"][0]
+        self.assertEqual((r["minutes"],r["current"],r["count"],r["uncertain"]),(90,60,2,1))
+
     def test_csv(self):
         self.assertIn("'=TEST",export([dict(note="=TEST")]))
         self.assertIn("Osoba",self.l.request("csv",dict(self.query,table="visits"),T))

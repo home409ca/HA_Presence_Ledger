@@ -77,7 +77,10 @@ class Runtime:
 async def request(hass,connection,msg):
     try:
         result=await hass.data[DOMAIN].call(msg["op"],msg["args"])
-    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,IndexError):
+    except ValueError as err:
+        connection.send_error(msg["id"],"invalid_data",str(err) if msg["op"]=="settings" else "Sprawdź dane, daty i nakładające się pobyty.")
+        return
+    except (TypeError,KeyError,AttributeError,OverflowError,IndexError):
         connection.send_error(msg["id"],"invalid_data","Sprawdź dane, daty i nakładające się pobyty. Odśwież panel.")
         return
     connection.send_result(msg["id"],result)
@@ -107,7 +110,7 @@ async def async_setup_entry(hass,entry):
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL,require_admin=True)
+        module_url=URL+"?v=0.1.1",require_admin=True)
     run.listen()
     entry.async_on_unload(lambda: run.unsubscribe())
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))

@@ -147,6 +147,7 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         if (v["end"] or (v["start"] if v["quality"]=="interrupted" else now)) < lo or v["end"]==lo:
             continue
         result["visits"].append(v)
+    result["zone_totals"] = zone_totals(c,result["visits"],person,zone,kind,lo,hi,now)
     day = begin
     while day<=finish:
         a,b = instant(day),instant(day+DAY)
@@ -201,3 +202,37 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         result["totals"][k]=summarize(rows)
     result["edits"]={k+"|"+d:v for (k,d),v in edits.items() if str(begin)<=d<=str(finish) and (not person or person==k)}
     return result
+
+def zone_totals(config,visits,person,zone,kind,lo,hi,now):
+    """Clip intervals to the selected local dates, counting each second once."""
+    groups={}
+    for key,p in config["people"].items():
+        if person and person!=key:
+            continue
+        for z,role in p["zones"].items():
+            if (not zone or zone==z) and (not kind or kind==role):
+                groups[key,z]=[]
+    for v in visits:
+        groups.setdefault((v["person"],v["zone"]),[]).append(v)
+    rows=[]
+    for (key,z),items in groups.items():
+        seconds=current=count=uncertain=0
+        active=False
+        until=lo
+        for v in items:
+            if v["quality"] in ("review","interrupted"):
+                uncertain+=1
+                continue
+            start=max(v["start"],lo)
+            end=min(v["end"] or now,hi,now)
+            if end<=start:
+                continue
+            count+=1
+            seconds+=max(0,end-max(until,start))
+            until=max(until,end)
+            if not v["end"] and lo<=now<hi:
+                active=True
+                current=end-start
+        rows.append(dict(person=key,zone=z,minutes=seconds//60,current=current//60,
+                         active=active,count=count,uncertain=uncertain))
+    return rows
