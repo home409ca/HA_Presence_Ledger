@@ -1,36 +1,29 @@
 """Serialized SQLite operations. Called in a Home Assistant executor."""
-import csv
-import io
 import json
 from datetime import date
 from .models import local, check, number, span, stamp, validate
 from .storage import setup, transaction, add, observe, prune, save, load
-from .reports import report
+from .reports import report, bounds
 
-LABELS = dict(person="Osoba",zone="Strefa",kind="Typ",start="Wejście",end="Wyjście",
-               source="Źródło",quality="Jakość",note="Powód",day="Data",plan="Plan",
-               first="Od",last="Do",raw="Obecność (min)",credit="Zaliczone (min)",
-               norm="Norma (min)",shift="Przesunięcie (min)",delta="Odchylenie (min)",
-               balance="Saldo (min)",plus="Nadwyżka",minus="Niedobór",status="Klasyfikacja",
-               driver="Przywiózł",collector="Odebrał",manual="Korekta",review="Weryfikacja")
-
-
-def export(rows):
-    out = io.StringIO()
-    writer = csv.writer(out,delimiter=";")
-    fields=[k for k in LABELS if any(k in r for r in rows)] or ["person","day"]
-    writer.writerow([LABELS[k] for k in fields])
-    for row in rows:
-        values=[]
-        for k in fields:
-            v=row.get(k)
-            if k in ("start","end","first","last") and v:
-                v=local(v).isoformat()
-            if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@","\t","\r")):
-                v="'"+v
-            values.append(v)
-        writer.writerow(values)
-    return "\ufeff"+out.getvalue()
+def work_edit(d,person,args,old):
+    """Override a work day, leaving the measured visit intervals intact."""
+    check("work" in person["zones"].values())
+    mode=args["mode"]
+    change=dict(mode=mode,previous=old.get("previous",old))
+    if "plan" in old:
+        change["plan"]=plan
+    if mode=="overtime":
+        minutes=number(args["minutes"],1,1440)
+        change.update(status="long",minutes=minutes,note="Nadgodziny")
+    elif mode=="hours":
+        hours=args["hours"]
+        start,end=bounds(d,hours)
+        check(end>start)
+        change.update(hours=hours,note="Inne godziny pracy")
+    else:
+        check(mode=="remote")
+        change.update(status="remote",note="Praca zdalna")
+    return change
 
 
 def mutate(db,c,op,a,now):
@@ -68,11 +61,14 @@ def mutate(db,c,op,a,now):
         return
     check(op=="day")
     d=date.fromisoformat(a["day"])
-    if "declare" in a or "mark" in a:
+    if "declare" in a or "mark" in a or "mode" in a:
         check(d<=local(now).date())
         child=k in c["children"]
         check(child or "work" in c["people"][k]["zones"].values())
-        if "mark" in a:
+        if "mode" in a:
+            check(not child and "mark" not in a and "declare" not in a)
+            mark="edit"
+        elif "mark" in a:
             check("declare" not in a and a["mark"] in ("declared","partial","absent","off","undo"))
             mark=a["mark"]
         else:
@@ -83,7 +79,9 @@ def mutate(db,c,op,a,now):
         check(old==a.get("previous",{}),"Wpis zmienił się. Odśwież dane")
         # A cycle is one reversible override, never a stack of nested edits.
         original=old.get("previous",old)
-        if mark=="undo":
+        if mark=="edit":
+            change=work_edit(d,c["people"][k],a,old)
+        elif mark=="undo":
             check("previous" in old)
             change=original
         else:
@@ -125,7 +123,7 @@ def mutate(db,c,op,a,now):
 class Ledger:
     def __init__(self,path,config):
         self.path=path
-        self.config=validate(setup(path,validate(config)))
+        self.config=setup(path,config)
         self.pending={}
         self.last_day=None
         self.last_states=None
@@ -164,25 +162,24 @@ class Ledger:
 
     def request(self,op,a,now):
         c=self.config
+        check(op in ("settings","read","visit","day","purge"))
         with transaction(self.path) as db:
-            if op in ("read","csv"):
+            if op=="read":
                 begin=date.fromisoformat(a["from"])
                 finish=date.fromisoformat(a["to"])
                 check(0<=(finish-begin).days<=366,"Wybierz zakres do 367 dni")
                 result=report(db,c,begin,finish,now,a.get("person"),a.get("zone"),a.get("kind"))
-                if op=="csv":
-                    check(a["table"] in ("visits","work","care"))
-                    return export(result[a["table"]])
+
                 result.update(config=c,today=str(local(now).date()),now=now)
                 return result
             if op=="settings":
-                new=validate(a["config"])
+                new=validate(a["config"],allow_empty=not c["people"])
                 check(c==a["previous"],"Ustawienia zmieniły się. Odśwież panel")
                 check(c["people"].keys()<=new["people"].keys() and c["children"].keys()<=new["children"].keys())
                 for k,p in c["people"].items():
                     q=new["people"][k]
                     for z in p["zones"]:
-                        if not q["active"] or z not in q["zones"]:
+                        if not q["active"] or q["zones"].get(z)!=p["zones"][z]:
                             db.execute("UPDATE visits SET quality='interrupted' WHERE person=? AND zone=? AND end IS NULL",(k,z))
                 save(db,"config",new)
             else:

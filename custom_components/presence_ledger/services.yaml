@@ -1,6 +1,6 @@
 manage:
   name: Ewidencja obecności
-  description: Odczyt, eksport i korekty administratora. Zwraca odpowiedź.
+  description: Odczyt i korekty administratora. Zwraca odpowiedź.
   fields:
     operation:
       name: Operacja
@@ -9,7 +9,6 @@ manage:
         select:
           options:
             - read
-            - csv
             - visit
             - day
     data:

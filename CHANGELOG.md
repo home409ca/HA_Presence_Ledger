@@ -1,5 +1,13 @@
 # Historia zmian
 
+## 0.2.0
+
+- **Zmiana nieodwracalna bez kopii zapasowej.** Przy pierwszym uruchomieniu migracja usuwa zwykłe pobyty i ich przypisania. Pozostają praca i opieka.
+- Żółty dzień pracy ma jeden przycisk Edytuj. Dostępne są nadgodziny, inne godziny pracy i praca zdalna.
+- Historia łączy pracę, opiekę i korekty z filtrem Do sprawdzenia.
+- Usunięto osobne widoki raportu, rodziny i osi czasu oraz eksport CSV.
+- W formularzu dziecka przypisanie opiekunowi wolnej strefy opieki jest automatyczne.
+
 ## 0.1.7
 
 - Pełne dni nieobecności liczą się tylko w dniach. Podsumowanie nie dolicza ich ponownie w godzinach także dla starszych raportów zawierających niedobór godzin za cały dzień.

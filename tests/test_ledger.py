@@ -12,8 +12,8 @@ pkg=types.ModuleType("ledger")
 pkg.__path__=[str(root/"custom_components"/"presence_ledger")]
 sys.modules["ledger"]=pkg
 from ledger.models import instant, local, profile, DAY, validate, stamp
-from ledger.coordinator import Ledger, export
-from ledger.storage import transaction, add, prune
+from ledger.coordinator import Ledger
+from ledger.storage import transaction, add, prune, save
 from ledger.reports import work, balance, care, period
 
 D=date(2026,1,5)
@@ -212,34 +212,84 @@ class DbTests(unittest.TestCase):
         self.l.tick(self.states,T+300)
         self.assertFalse(self.rows())
 
-    def test_add_home_and_change_zones(self):
-        who="person.demo"
-        new=profile(who,[],{"zone.home":"other"})
-        cfg=dict(CFG,people={**CFG["people"],who:new})
-        self.l.request("settings",dict(config=cfg,previous=CFG),T)
-        states={who:"home","zone.home":"Dom"}
-        self.l.tick(states,T)
-        self.l.tick(states,T+120)
-        def totals(now):
-            return self.l.request("read",dict(self.query,person=who,zone="zone.home"),now)["zone_totals"][0]
-        self.assertEqual(totals(T+3600)["current"],60)
-        states[who]="not_home"
-        self.l.tick(states,T+5400)
-        self.l.tick(states,T+5520)
-        cfg2=dict(cfg,people={**cfg["people"],who:dict(new,zones={Z:"other"})})
-        self.l.request("settings",dict(config=cfg2,previous=cfg),T+6000)
-        self.l=Ledger(self.path,CFG)
-        self.assertEqual(totals(T+7000)["minutes"],90)
-        self.assertFalse(totals(T+7000)["active"])
-        self.assertEqual(self.l.config["people"][who]["zones"],{Z:"other"})
-
-    def test_zone_summary(self):
+    def legacy(self,config):
         with transaction(self.path) as db:
-            add(db,A,"zone.home","other",T-7200,T+1800,A)
-            add(db,A,"zone.home","other",T+3600,None,A,"interrupted")
-            add(db,A,"zone.home","other",T+7200,None,A,"open")
-        r=self.l.request("read",dict(self.query,person=A,zone="zone.home"),T+10800)["zone_totals"][0]
-        self.assertEqual((r["minutes"],r["current"],r["count"],r["uncertain"]),(90,60,2,1))
+            save(db,"config",config)
+            db.execute("PRAGMA user_version=1")
+            for i,end in enumerate((T+500,None)):
+                db.execute("INSERT INTO visits VALUES(?,?,?,?,?,?,?,?,?)",
+                           (str(i),A,"zone.home","other",T+i*900,end,A,"complete" if end else "open",""))
+
+    def test_migrate_only_ordinary_visits(self):
+        old=dict(CFG,people={A:dict(P,zones={**P["zones"],"zone.home":"other"}),B:Q})
+        self.legacy(old)
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+25200,T+54000,A)
+            add(db,B,C,"care",T+26000,T+26600,B)
+            db.execute("INSERT INTO days VALUES(?,?,?)",(A,str(D),json.dumps({"status":"declared"})))
+        for _ in range(2):
+            ledger=Ledger(self.path,old)
+            self.assertEqual(ledger.config,CFG)
+            with transaction(self.path) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
+                self.assertEqual(sorted(r[0] for r in db.execute("SELECT kind FROM visits")),["care","work"])
+                self.assertEqual(db.execute("SELECT count(*) FROM days").fetchone()[0],1)
+                self.assertNotIn("zone.home",db.execute("SELECT data FROM settings WHERE id='config'").fetchone()[0])
+
+    def test_migrate_last_ordinary_profile(self):
+        old=dict(CFG,people={A:profile(A,[],{"zone.home":"other"})},children={})
+        self.legacy(old)
+        ledger=Ledger(self.path,old)
+        self.assertEqual(ledger.config["people"],{})
+        self.assertEqual(ledger.request("read",self.query,T)["visits"],[])
+        ledger.request("settings",dict(config=CFG,previous=ledger.config),T)
+        self.assertEqual(Ledger(self.path,old).config,CFG)
+
+    def test_migrate_profile_with_old_work(self):
+        old=dict(CFG,people={A:profile(A,[],{"zone.home":"other"})},children={})
+        self.legacy(old)
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+25200,T+54000,A)
+        ledger=Ledger(self.path,old)
+        self.assertFalse(ledger.config["people"][A]["active"])
+        self.assertEqual(ledger.config["people"][A]["zones"],{})
+        self.assertEqual(ledger.request("read",self.query,T+70000)["work"][0]["raw"],480)
+
+    def test_migration_rollback(self):
+        old=dict(CFG,retention=99)
+        self.legacy(old)
+        with self.assertRaises(ValueError):
+            Ledger(self.path,old)
+        with transaction(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT count(*) FROM visits").fetchone()[0],2)
+
+    def test_yellow_day_modes(self):
+        now=T+80000
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+25200,T+36000,A)
+        previous={}
+        for args,credit,net,status in [
+            (dict(mark="partial"),180,0,"partial"),
+            (dict(mode="overtime",minutes=75),555,75,"long"),
+            (dict(mode="hours",hours="08:00-14:00"),360,-120,"short"),
+            (dict(mode="hours",hours="22:00-06:00"),480,0,"shift"),
+            (dict(mode="remote"),480,0,"remote")]:
+            self.l.request("day",dict(person=A,day=str(D),previous=previous,**args),now)
+            report=Ledger(self.path,CFG).request("read",self.query,now)
+            previous=report["edits"][A+"|"+str(D)]
+            r=report["work"][0]
+            self.assertEqual((r["credit"],r["balance"],r["status"],r["raw"]),(credit,net,status,180))
+            self.assertEqual((report["totals"][A]["attended"],report["totals"][A]["planned"]),(1,1))
+            self.assertEqual(len(report["visits"]),1)
+
+    def test_invalid_quick_edit(self):
+        for who,args in [(A,dict(mode="overtime",minutes=0)),(A,dict(mode="hours",hours="11:00-11:00")),
+                         (A,dict(mode="other")),(B,dict(mode="remote")),("child.a",dict(mode="remote")),
+                         (A,dict(mode="remote",previous={"status":"absent"}))]:
+            with self.assertRaises(ValueError):
+                self.l.request("day",dict(person=who,day=str(D),**args),T+80000)
+        self.assertEqual(self.l.request("read",self.query,T+80000)["edits"],{})
 
     def test_empty_shift_is_derived_not_stored(self):
         for minute in range(7*60,15*60+1):
@@ -319,12 +369,6 @@ class DbTests(unittest.TestCase):
         result=self.l.request("read",dict(self.query,to=str(D+DAY*5)),T+6*86400)
         self.assertEqual(result["work"][-1]["status"],"extra")
         self.assertEqual(result["totals"][A]["balance"],-60)
-
-    def test_home_midnight_split(self):
-        with transaction(self.path) as db:
-            add(db,A,"zone.home","other",T+23*3600,T+26*3600,A)
-        r=self.l.request("read",dict(self.query,to=str(D+DAY)),T+27*3600)
-        self.assertEqual([x["minutes"] for x in r["ordinary"]],[60,120])
 
     def test_family_ratio_and_separate_balances(self):
         first=date(2026,2,1)
@@ -445,9 +489,11 @@ class DbTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.l.request("day",dict(person=who,day=str(d),mark=mark),T+70000)
 
-    def test_csv(self):
-        self.assertIn("'=TEST",export([dict(note="=TEST")]))
-        self.assertIn("Osoba",self.l.request("csv",dict(self.query,table="visits"),T))
+    def test_removed_operations(self):
+        with self.assertRaises(ValueError):
+            validate(dict(CFG,people={A:dict(P,zones={"zone.home":"other"}),B:Q}))
+        with self.assertRaises((KeyError,ValueError)):
+            self.l.request("csv",dict(self.query,table="visits"),T)
 
 
 if __name__=="__main__":

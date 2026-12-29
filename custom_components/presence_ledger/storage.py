@@ -18,11 +18,25 @@ def transaction(path):
         db.close()
 
 
+def clean_config(config, history=()):
+    """Remove obsolete zone bindings without reclassifying a single visit."""
+    people={}
+    for key,p in config["people"].items():
+        zones={z:role for z,role in p["zones"].items() if role!="other"}
+        if not zones and p["zones"]:
+            if key not in history:
+                continue
+            p=dict(p,active=False)
+        people[key]=dict(p,zones=zones)
+    return dict(config,people=people)
+
+
 def setup(path, config):
+    from .models import validate
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with transaction(path) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 1:
+        if version > 2:
             raise RuntimeError("Nowsza wersja bazy")
         if version == 0:
             db.execute("CREATE TABLE settings (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
@@ -30,9 +44,17 @@ def setup(path, config):
             db.execute("CREATE INDEX intervals ON visits(person,start)")
             db.execute("CREATE UNIQUE INDEX ongoing ON visits(person,zone) WHERE end IS NULL AND quality!='interrupted'")
             db.execute("CREATE TABLE days (person TEXT, day TEXT, data TEXT, PRIMARY KEY(person,day))")
-            db.execute("PRAGMA user_version=1")
-            save(db,"config",config)
-        return load(db,"config")
+            save(db,"config",clean_config(config))
+        elif version == 1:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM visits WHERE kind='other'")
+            history={r[0] for r in db.execute("SELECT person FROM visits UNION SELECT person FROM days")}
+            save(db,"config",clean_config(load(db,"config"),history))
+        # Validate before committing so a broken legacy configuration rolls back.
+        result=validate(load(db,"config"),allow_empty=True)
+        if version<2:
+            db.execute("PRAGMA user_version=2")
+        return result
 
 
 def load(db, key):
@@ -45,6 +67,8 @@ def save(db,key,value):
 
 
 def add(db, person, zone, kind, start, end, source, quality="complete", note="", uid=None):
+    if kind not in ("work","care"):
+        raise ValueError("Nieznany typ strefy")
     uid = uid or uuid4().hex
     db.execute("INSERT INTO visits VALUES(?,?,?,?,?,?,?,?,?)",
                (uid,person,zone,kind,start,end,source,quality,note))

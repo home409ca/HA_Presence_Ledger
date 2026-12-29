@@ -43,6 +43,12 @@ def work(day,p,visits,change,previous=""):
     norm = max(0,(end-start)//60)
     credit = raw
     first,last = (segments[0][0],segments[-1][1]) if segments else (None,None)
+    # A corrected interval changes the credited time, not the raw measurement.
+    if change.get("mode")=="hours":
+        first,last=bounds(day,change["hours"])
+        segments=[(first,last)]
+        credit=(last-first)//60
+        uncertain=False
     shift = (first-start)//60 if first and plan else None
     tol = p["tolerance"]
     if uncertain:
@@ -64,7 +70,11 @@ def work(day,p,visits,change,previous=""):
         status="extra"
     status = change.get("status") or status
     credit = change.get("credit",credit)
-    if status=="declared":
+    if change.get("mode")=="overtime":
+        credit=norm+change["minutes"]
+    elif change.get("mode")=="remote":
+        credit=norm
+    elif status=="declared":
         # Credit the schedule once. Keep actual observations separate.
         credit = norm if plan else raw
     elif "previous" in change and status in ("absent","off","partial"):
@@ -137,7 +147,7 @@ def care(day,rule,visits,change,now):
 def attended(row):
     if row["status"] in ("off","absent","closed"):
         return False
-    return row["status"] in ("declared","partial") or (row["first"] is not None and
+    return row["status"] in ("declared","partial","remote","long") or (row["first"] is not None and
         (not row.get("zone") or row["status"]!="review"))
 
 
@@ -170,26 +180,11 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         if (v["end"] or (v["start"] if v["quality"]=="interrupted" else now)) < lo or v["end"]==lo:
             continue
         result["visits"].append(v)
-    result["zone_totals"] = zone_totals(c,result["visits"],person,zone,kind,lo,hi,now)
     day = begin
     while day<=finish:
         a,b = instant(day),instant(day+DAY)
         result["days"].append(dict(day=str(day),weekday=day.weekday(),start=a,end=b))
         day+=DAY
-    result["ordinary"]=[]
-    for v in result["visits"]:
-        if v["kind"]!="other" or v["quality"] in ("review","interrupted"):
-            continue
-        for d in result["days"]:
-            start=max(d["start"],v["start"])
-            stop=min(d["end"],v["end"] or now,now)
-            if stop>start:
-                result["ordinary"].append(dict(day=d["day"],person=v["person"],zone=v["zone"],seconds=stop-start))
-    grouped={}
-    for row in result["ordinary"]:
-        group=(row["day"],row["person"],row["zone"])
-        grouped[group]=grouped.get(group,0)+row["seconds"]
-    result["ordinary"]=[dict(day=d,person=k,zone=z,minutes=seconds//60) for (d,k,z),seconds in sorted(grouped.items())]
     for k,p in c["people"].items():
         if (person and k!=person) or ("work" not in p["zones"].values() and not any(v["person"]==k and v["kind"]=="work" for v in data)):
             continue
@@ -234,12 +229,12 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
                       absences=sum(r["status"]=="absent" and bool(r["plan"]) for r in visible),
                       # Only worked days contribute minutes. A full absence counts once, in days.
                       range_balance=sum(r["posted"] for r in visible if r["status"]!="absent"),
-                      range_settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in visible),
+                      range_settled=any(r["delta"] is not None and (r["plan"] or r["raw"] or r["posted"]) for r in visible),
                       unknown_month=sum(r["review"] for r in month),
-                      settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in month))
+                      settled=any(r["delta"] is not None and (r["plan"] or r["raw"] or r["posted"]) for r in month))
         planned={d["day"] for d in result["days"]
                  if edits.get((k,d["day"]),{}).get("plan",p["schedule"][d["weekday"]])
-                 and edits.get((k,d["day"]),{}).get("status") not in ("off","holiday","leave","sick","remote","trip","other")}
+                 and edits.get((k,d["day"]),{}).get("status") not in ("off","holiday","leave","sick","trip","other")}
         attendance={r["day"] for r in visible if attended(r)}
         totals.update(planned=len(planned),attended=len(attendance & planned),
                       extra=len(attendance-planned))
@@ -278,37 +273,3 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
             absent_dates=[v["day"] for v in rows if v["status"]=="absent"])
     result["edits"]={k+"|"+d:v for (k,d),v in edits.items() if str(begin)<=d<=str(finish) and (not person or person==k)}
     return result
-
-def zone_totals(config,visits,person,zone,kind,lo,hi,now):
-    """Clip intervals to the selected local dates, counting each second once."""
-    groups={}
-    for key,p in config["people"].items():
-        if person and person!=key:
-            continue
-        for z,role in p["zones"].items():
-            if (not zone or zone==z) and (not kind or kind==role):
-                groups[key,z]=[]
-    for v in visits:
-        groups.setdefault((v["person"],v["zone"]),[]).append(v)
-    rows=[]
-    for (key,z),items in groups.items():
-        seconds=current=count=uncertain=0
-        active=False
-        until=lo
-        for v in items:
-            if v["quality"] in ("review","interrupted"):
-                uncertain+=1
-                continue
-            start=max(v["start"],lo)
-            end=min(v["end"] or now,hi,now)
-            if end<=start:
-                continue
-            count+=1
-            seconds+=max(0,end-max(until,start))
-            until=max(until,end)
-            if not v["end"] and lo<=now<hi:
-                active=True
-                current=end-start
-        rows.append(dict(person=key,zone=z,minutes=seconds//60,current=current//60,
-                         active=active,count=count,uncertain=uncertain))
-    return rows

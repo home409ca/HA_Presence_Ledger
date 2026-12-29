@@ -14,6 +14,7 @@ from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN,PANEL,TITLE,URL
 from .coordinator import Ledger
+from .storage import clean_config
 
 
 class Runtime:
@@ -31,8 +32,15 @@ class Runtime:
     def listen(self):
         if self.unsubscribe:
             self.unsubscribe()
-        self.ids={e for p in self.ledger.config["people"].values() for e in [*p["sources"],*p["zones"]]}
-        self.unsubscribe=async_track_state_change_event(self.hass,list(self.ids),self.changed)
+        self.ids={e for p in self.ledger.config["people"].values() if p["active"] for e in [*p["sources"],*p["zones"]]}
+        self.unsubscribe=(async_track_state_change_event(self.hass,list(self.ids),self.changed)
+                          if self.ids else None)
+
+    @callback
+    def stop_listening(self):
+        if self.unsubscribe:
+            self.unsubscribe()
+            self.unsubscribe=None
 
     @callback
     def changed(self,event):
@@ -64,13 +72,13 @@ class Runtime:
                 self.listen()
             if op=="read":
                 result["states"]=self.states
-        if op not in ("read","csv"):
+        if op!="read":
             await self.refresh(force=True)
         return result
 
 
 @websocket_api.websocket_command({vol.Required("type"):DOMAIN+"/request",
-                                  vol.Required("op"):vol.In(["read","csv","visit","day","settings","purge"]),
+                                  vol.Required("op"):vol.In(["read","visit","day","settings","purge"]),
                                   vol.Required("args"):dict})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -89,7 +97,7 @@ async def request(hass,connection,msg):
 async def async_setup(hass,config):
     await hass.http.async_register_static_paths([StaticPathConfig(URL,str(Path(__file__).with_name("ledger.js")),False)])
     # Also load the custom elements when Lovelace is opened before the panel.
-    frontend.add_extra_js_url(hass, URL+"?v=0.1.7")
+    frontend.add_extra_js_url(hass, URL+"?v=0.2.0")
     websocket_api.async_register_command(hass,request)
 
     async def service(call):
@@ -100,7 +108,7 @@ async def async_setup(hass,config):
         return {"result":result}
 
     async_register_admin_service(hass,DOMAIN,"manage",service,
-        schema=vol.Schema({vol.Required("operation"):vol.In(["visit","day","csv","read"]),vol.Required("data"):dict}),
+        schema=vol.Schema({vol.Required("operation"):vol.In(["visit","day","read"]),vol.Required("data"):dict}),
         supports_response=SupportsResponse.ONLY)
     return True
 
@@ -108,13 +116,16 @@ async def async_setup(hass,config):
 async def async_setup_entry(hass,entry):
     path=hass.config.path(".storage","presence_ledger.sqlite")
     ledger=await hass.async_add_executor_job(Ledger,path,entry.data["initial"])
+    initial=clean_config(entry.data["initial"])
+    if initial!=entry.data["initial"]:
+        hass.config_entries.async_update_entry(entry,data={**entry.data,"initial":initial})
     run=Runtime(hass,ledger)
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL+"?v=0.1.7",require_admin=True)
+        module_url=URL+"?v=0.2.0",require_admin=True)
     run.listen()
-    entry.async_on_unload(lambda: run.unsubscribe())
+    entry.async_on_unload(run.stop_listening)
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))
     await run.refresh(restart=True)
     await hass.config_entries.async_forward_entry_setups(entry,["binary_sensor"])

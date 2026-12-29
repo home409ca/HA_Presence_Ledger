@@ -58,9 +58,8 @@ class LedgerFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return await self.async_step_person()
                 return self.async_create_entry(title=self.title,data={"initial":self.settings})
         return self.async_show_form(step_id="zone",description_placeholders={"zone":self.zones[0],"person":self.person},
-            data_schema=vol.Schema({vol.Required("kind",default="other"):choice([
-                {"value":"work","label":"Praca"},{"value":"care","label":"Opieka"},
-                {"value":"other","label":"Inny pobyt"}])}))
+            data_schema=vol.Schema({vol.Required("kind",default="work"):choice([
+                {"value":"work","label":"Praca"},{"value":"care","label":"Opieka"}])}))
 
 class LedgerOptionsFlow(config_entries.OptionsFlow):
     """Edit a single person using the same transactional settings as the panel."""
@@ -120,6 +119,5 @@ class LedgerOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(title="",data=dict(self.config_entry.options))
         return self.async_show_form(step_id="kind",
             description_placeholders={"zone":zone,"person":self.entity},data_schema=vol.Schema({
-                vol.Required("kind",default=self.person["zones"].get(zone,"other")):choice([
-                    {"value":"other","label":"Zwykły pobyt (np. Dom)"},
+                vol.Required("kind",default=self.person["zones"].get(zone,"work")):choice([
                     {"value":"work","label":"Praca"},{"value":"care","label":"Opieka"}])}))

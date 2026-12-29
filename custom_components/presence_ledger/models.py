@@ -55,20 +55,20 @@ def profile(person, sources, zones):
                 count_absence=False, approve=False)
 
 
-def validate(c):
+def validate(c, *, allow_empty=False):
     check(c["retention"] in (0, 3, 6, 12, 24, 36))
     number(c["delay"], 0, 3600)
     number(c["gap"], 1, 1440)
-    check(0 < len(c["people"]) <= 50)
+    check((allow_empty or c["people"]) and len(c["people"])<=50)
     check(len(c["children"])<=50)
     check(len({p["entity"] for p in c["people"].values()})==len(c["people"]), "Powtórzona osoba")
     for key, p in c["people"].items():
         check(re.fullmatch(r"person\.[a-z0-9_]+", key) and re.fullmatch(r"person\.[a-z0-9_]+", p["entity"]))
         check(isinstance(p["sources"], list) and p["sources"] and all(
             re.fullmatch(r"(person|device_tracker)\.[a-z0-9_]+", s) for s in p["sources"]))
-        check(p["zones"],"Wybierz co najmniej jedną strefę. Dla domu wybierz Zwykły pobyt.")
-        check(p["zones"] and all(re.fullmatch(r"zone\.[a-z0-9_]+", z) and
-              v in ("work","care","other") for z,v in p["zones"].items()))
+        check(p["zones"] or not p["active"],"Wybierz strefę pracy lub opieki.")
+        check(all(re.fullmatch(r"zone\.[a-z0-9_]+", z) and
+              v in ("work","care") for z,v in p["zones"].items()))
         check(isinstance(p["schedule"],list) and len(p["schedule"]) == 7)
         for s in p["schedule"]:
             if s != "":
@@ -82,7 +82,7 @@ def validate(c):
         date.fromisoformat(p["anchor"])
     for key,r in c["children"].items():
         check(re.fullmatch(r"child\.[a-z0-9_]+",key) and 0 < len(r["name"].strip()) <= 80)
-        check(isinstance(r["parents"],list) and r["parents"] and all(c["people"][k]["zones"].get(r["zone"]) == "care" for k in r["parents"]),"Najpierw zmień reguły opieki dziecka powiązane z tą strefą.")
+        check(isinstance(r["parents"],list) and r["parents"] and all(c["people"][k]["zones"].get(r["zone"]) == "care" for k in r["parents"]),"Każdy opiekun musi mieć przypisaną tę samą strefę typu Opieka.")
         weekdays=r.get("weekdays",[0,1,2,3,4])
         check(isinstance(weekdays,list) and weekdays and all(type(i) is int and 0<=i<=6 for i in weekdays),"Wybierz dni opieki")
         number(r["min"],1,120)
