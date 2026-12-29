@@ -1,6 +1,8 @@
-# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.6
+# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.7
 
 ## Wyniki lokalne
+
+Wersja 0.1.7 przeszła 43 testy Pythona i testy interfejsu w Edge. Dla tej samej osoby zweryfikowano dwa dni nieobecności, dwa dni z dodatkowym niedoborem trzech godzin, sam niedobór trzech godzin, saldo zerowe i godzinę nadliczbową. Dane do testów karty i panelu pochodzą z raportów SQLite.
 
 Testy obejmują SQLite, brak automatycznych wpisów dla dni bez wizyt, niezależne salda, wyjścia w trakcie pracy, nieobecności w pracy i żłobku oraz kalendarz. Test Playwright w Edge używa danych z silnika i symulacji interfejsu HA. Test połączenia z działającym serwerem pozostaje do wykonania.
 

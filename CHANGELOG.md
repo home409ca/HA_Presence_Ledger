@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.1.7
+
+- Pełne dni nieobecności liczą się tylko w dniach. Podsumowanie nie dolicza ich ponownie w godzinach także dla starszych raportów zawierających niedobór godzin za cały dzień.
+- Puste pole przy zerowym saldzie bez nieobecności. Niebieski napis „Nadgodziny 1h” dla dodatkowej godziny.
+- Sprawdzono podsumowania z SQLite w panelu i na karcie.
+
 ## 0.1.6
 
 - Oddzielne podsumowanie nieobecnych dni i brakujących godzin.

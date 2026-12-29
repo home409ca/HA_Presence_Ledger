@@ -232,7 +232,8 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
                       unknown_dates=[r["day"] for r in visible if r["review"]],
                       short_dates=[r["day"] for r in visible if r["status"]=="short"],
                       absences=sum(r["status"]=="absent" and bool(r["plan"]) for r in visible),
-                      range_balance=sum(r["posted"] for r in visible),
+                      # Only worked days contribute minutes. A full absence counts once, in days.
+                      range_balance=sum(r["posted"] for r in visible if r["status"]!="absent"),
                       range_settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in visible),
                       unknown_month=sum(r["review"] for r in month),
                       settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in month))

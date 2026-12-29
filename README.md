@@ -1,6 +1,6 @@
 # HA Presence Ledger
 
-**0.1.6 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
+**0.1.7 · wersja testowa** · Home Assistant · lokalna ewidencja obecności
 
 Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz opieki. Nie wylicza wynagrodzeń. Wyniki oparte na lokalizacji wymagają sprawdzenia. Włącz monitorowanie tylko dla osób, których obecność możesz ewidencjonować.
 
@@ -8,7 +8,7 @@ Integracja zapisuje potwierdzone pobyty w strefach HA i szacuje czas pracy oraz 
 
 ## Lista osób
 
-W edytorze karty wybierz **Widok → Lista osób** i zaznacz osoby. Kliknięcie wiersza rozwija szczegóły. Ułamek pokazuje obecność w zaplanowanych dniach miesiąca. Dni poza planem są pokazane oddzielnie. Saldo sumuje rozliczone minuty tego miesiąca bez przeniesienia. Znak plus oznacza nadwyżkę, minus czas do odrobienia. Kreska oznacza brak rozliczenia. Dzieci mają frekwencję bez salda godzin.
+W edytorze karty wybierz **Widok → Lista osób** i zaznacz osoby. Kliknięcie wiersza rozwija szczegóły. Ułamek pokazuje obecność w zaplanowanych dniach miesiąca. Dni poza planem są pokazane oddzielnie. Saldo sumuje rozliczone minuty tego miesiąca bez przeniesienia. Przy zerowym saldzie bez nieobecności oraz przy braku rozliczenia pole pozostaje puste. Nadgodziny są niebieskie. Dzieci mają frekwencję bez salda godzin.
 
 Wpisz własny nagłówek lub wyłącz go. Oddzielne opcje sterują przyciskiem Odśwież, zakładkami, wyborem zakresu i ostatnimi pobytami. W widoku listy są domyślnie ukryte. Włączenie zakresu pozwala wybrać miesiąc. Bez wyboru osób w YAML lista pokazuje wszystkich, a pusta tablica nikogo.
 
@@ -35,7 +35,7 @@ Wybierz **Wszyscy** albo pojedynczą osobę. Widok **Skrót** pokazuje dni obecn
 
 - **Praca** – zielony oznacza pełny dzień, również poza grafikiem. Żółty oznacza pobyt trwający lub niepełny, w tym późniejsze przyjście lub wcześniejsze wyjście poza tolerancją. Czerwony oznacza nieobecność. Dni wolne, przyszłe i oczekujące na rozpoczęcie pozostają bez wypełnienia.
 - **Nieobecność** – po końcu zmiany lub okna odbioru ze żłobka brak pobytu w zaplanowanym dniu oznacza nieobecność. Raport oblicza ją przy odczycie. Nie powstaje automatyczny rekord nieobecności w bazie. Ręczne korekty i deklaracje są zapisywane, by można je było odtworzyć po restarcie. Również awaria lokalizacji lub brak historii może skutkować czerwonym dniem. Użyj ręcznego oznaczenia, jeśli odczyt był błędny.
-- **Rozliczenie** – pełne dni nieobecności są liczone oddzielnie od salda godzin. Brak jednego całego dnia i trzech godzin w innym dniu daje „Nieobecność 1 dzień i 3 h”. Bez całego dnia wynik brzmi „Do odrobienia 3 h”. Nadwyżka godzin kompensuje braki godzinowe, a liczba nieobecnych dni pozostaje widoczna.
+- **Rozliczenie** – pełne dni nieobecności są liczone oddzielnie od salda godzin. Dwa pełne dni dają „Nieobecność 2 dni”. Jeśli dodatkowo w innym dniu zabrakło trzech godzin, wynik to „Nieobecność 2 dni i 3h”. Bez pełnego dnia nieobecności wynik brzmi „Do odrobienia 3h”. Nadwyżka godzin kompensuje braki godzinowe, a liczba nieobecnych dni pozostaje widoczna.
 - **Opieka** – do licznika wchodzi dzień z jednoznacznym przywiezieniem, także przed odbiorem. Domyślne dni planu to poniedziałek–piątek. Ustaw je w profilu dziecka. W Korektach opcja „Placówka zamknięta” wyłącza datę z planu. Brak danych nie jest nieobecnością.
 - **Dom i inne miejsca** – suma za dzień z podziałem o lokalnej północy. Szczegóły pokazują wszystkie dni wybranego zakresu, a Historia także przedziały.
 
@@ -52,7 +52,7 @@ Te same ustawienia są dostępne w panelu bocznym. Jeśli osoba istnieje, rozwi�
 3. Wybierz osoby oraz retencję. Dla każdej osoby wybierz strefy i ewentualne trackery. Bez wyboru trackera źródłem jest sama encja osoby. Każdej strefie przypisz typ. Jedna instancja obsługuje wszystkich.
 4. Odśwież przeglądarkę. Otwórz **HA Presence Ledger → Ustawienia**. Rozwiń osobę. Wprowadź godziny w formacie `07:00-15:00`. Puste pole oznacza dzień bez planu. Grafik początkowy to 07–15 od poniedziałku do piątku. Zapisz każdą sekcję osobno.
 5. Przy opiece najpierw przypisz dorosłym tę samą strefę typu **Opieka**. Potem wybierz **Dodaj dziecko bez trackera**, zaznacz opiekunów, ustaw okna czasowe i zapisz.
-6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.1.6` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
+6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.1.7` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
 
 Panel i karta wymagają konta administratora. Nie nadawaj tego uprawnienia wyłącznie w celu pokazania karty na wspólnym tablecie. Sensor zbiorczy sygnalizuje niedostępne źródło lub strefę bez nazw osób.
 

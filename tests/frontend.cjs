@@ -14,7 +14,7 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  await page.setContent('<body></body>')
  const source=require("fs").readFileSync(path.resolve("custom_components/presence_ledger/ledger.js"),"utf8")
  await page.route("https://ledger.test/**",route=>route.fulfill({contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"},body:source}))
- await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.1.6"})
+ await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.1.7"})
  await page.evaluate(()=>customElements.whenDefined("presence-ledger-card"))
  assert.equal(await page.evaluate(()=>document.createElement("presence-ledger-card").setConfig instanceof Function),true)
  await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js"})
@@ -122,15 +122,32 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   el.hass={states:{},callWS:async()=>r}
   el.setConfig(changed)
  },data)
- assert.deepEqual(await card.locator(".line span").allTextContents(),["Anna","17/23 dni","Saldo +1 h","Wojtek","11/23 dni","Do odrobienia 2 h"])
+ assert.deepEqual(await card.locator(".line span").allTextContents(),["Anna","17/23 dni","Nadgodziny 1h","Wojtek","11/23 dni","Do odrobienia 2h"])
  assert.equal(await card.locator("nav,header,.row,details").count(),0)
- for(const [absences,balance,label] of [[1,0,"Nieobecność 1 dzień"],[1,-180,"Nieobecność 1 dzień i 3 h"],[0,-180,"Do odrobienia 3 h"],[2,-90,"Nieobecność 2 dni i 1 h 30 min"]]){
-  await card.evaluate((el,[absences,balance])=>{
-   Object.assign(el.data.totals["person.anna"],{absences,balance})
-   el.draw()
-  },[absences,balance])
-  assert.equal(await card.locator(".line").first().locator("span").last().textContent(),label)
+ const expected=["Nieobecność 2 dni","Nieobecność 2 dni i 3h","Do odrobienia 3h","","Nadgodziny 1h"]
+ assert.deepEqual(data.settlement_cases.map(t=>[t.absences,t.range_balance]),[[2,0],[2,-180],[0,-180],[0,0],[0,60]])
+ for(const [i,t] of data.settlement_cases.entries()){
+  for(const root of [card,p]){
+   await root.evaluate((el,total)=>{
+    el.view=el.full?"overview":"list"
+    el.person="person.anna"
+    el.data.totals["person.anna"]=total
+    el.draw()
+   },t)
+   const output=root.locator(root===card?".line span:last-child":".personRow .net").first()
+   assert.equal(await output.textContent(),expected[i])
+   if(i===4)assert.equal(await output.locator(".overtime").evaluate(el=>getComputedStyle(el).color),"rgb(21, 101, 192)")
+  }
  }
+ await card.evaluate(el=>{
+  const rows=el.data.work
+  el.data.work=[{person:"person.anna",status:"absent",posted:-480},{person:"person.anna",status:"absent",posted:-480}]
+  el.data.totals["person.anna"]={absences:2,balance:-960,planned:2,attended:0}
+  el.draw()
+  el.data.work=rows
+  el.person=""
+ })
+ assert.equal(await card.locator(".line span:last-child").first().textContent(),"Nieobecność 2 dni")
  await page.setViewportSize({width:320,height:680})
  assert.equal(await card.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth),true)
  await card.locator(".line").first().click()

@@ -60,7 +60,9 @@ main .row label{font-size:12px;min-width:0}main .row :is(select,input){font-size
 .summary{display:grid;grid-template-columns:1fr minmax(210px,42%);gap:24px;align-items:center}
 .summary h3{margin:0 0 14px;font-size:17px;font-weight:600}
 .amount{font-size:clamp(34px,6cqw,52px);font-weight:550;letter-spacing:-1.6px;line-height:1.2}
-.plus{color:#168755}.minus{color:#b36a00}[data-theme=night] .plus{color:#80deac}[data-theme=night] .minus{color:#ffce70}
+.overtime{color:#1565c0;font-weight:600}[data-theme=night] .overtime{color:#87c5ff}
+@media(prefers-color-scheme:dark){[data-theme=auto] .overtime{color:#87c5ff}}
+.minus{color:#b36a00}[data-theme=night] .minus{color:#ffce70}
 .metrics,.dates{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin:12px 0;color:var(--muted)}
 .metrics b{color:var(--ink);margin-left:3px;font-weight:600}.dates{gap:4px}.dates button{padding:2px 6px;border:0;text-decoration:underline;text-underline-offset:3px}
 main .grid{gap:5px;max-width:570px;margin:auto;width:100%}
@@ -229,22 +231,25 @@ class LedgerCard extends HTMLElement{
   if(!rows.length)return ""
   return this.table("Dzień|Osoba|Strefa|Czas",rows.slice().reverse().map(r=>[r.day,this.who(r.person),esc(this.name(r.zone)),hm(r.minutes)]))
  }
- settlement(t){
+ settlement(t,key){
   if(!t)return ""
   const days=t.absences||0
-  const minutes=(t.range_settled??t.settled)?(t.range_balance??t.balance):null
+  // Older reports may include an absent day's entire shift in the balance.
+  const minutes=t.range_balance??(days?this.data.work
+   .filter(r=>r.person===key&&r.status!=="absent")
+   .reduce((sum,r)=>sum+(r.posted??r.delta??0),0):t.balance??0)
   const abs=Math.abs(minutes),hours=Math.floor(abs/60),rest=abs%60
-  const duration=(hours||!rest?hours+" h":"")+(rest?(hours?" ":"")+rest+" min":"")
-  const surplus=minutes>0?`Saldo <b class="plus">+${duration}</b>`:""
+  const duration=[hours?hours+"h":"",rest?rest+"min":""].filter(Boolean).join(" ")
+  const surplus=minutes>0?`<strong class="overtime">Nadgodziny ${duration}</strong>`:""
   if(days){
    const count=days+(days===1?" dzień":" dni")
-   return `Nieobecność <b class="minus">${count}${minutes<0?" i "+duration:""}</b>`+(surplus?"<small>"+surplus+"</small>":"")
+   return `Nieobecność <b class="minus">${count}${minutes<0?" i "+duration:""}</b>`+(surplus?"<br>"+surplus:"")
   }
   if(minutes<0)return `Do odrobienia <b class="minus">${duration}</b>`
-  return surplus||(minutes==null?"—":"Saldo 0 h")
+  return surplus
  }
  listRow(k,t,child,open){
-  const net=child?"Żłobek":this.settlement(t)
+  const net=child?"Żłobek":this.settlement(t,k)
   const days=t?`${t.attended}/${t.planned} dni${t.extra?"<small>+"+t.extra+" poza planem</small>":""}`:"Bez planu"
   return `<button class="personRow line" aria-expanded="${open}" data-a="expand" data-v="${esc(k)}"><span><b>${this.who(k)}</b></span><span>${days}</span><span>${net}</span></button>`
  }
@@ -262,7 +267,7 @@ class LedgerCard extends HTMLElement{
    const open=this.expanded?.get(k)??(level!=="brief")
    const head=list?this.listRow(k,t,child,open):`<button class="personRow" aria-expanded="${open}" data-a="expand" data-v="${esc(k)}">
     <span><b>${this.who(k)}</b><small>${note}</small></span>${summary}
-    <span class="net">${child?"":this.settlement(t)}</span>
+    <span class="net">${child?"":this.settlement(t,k)}</span>
     <i aria-hidden="true" class="arrow"></i></button>`
    if(!open)return head
    const selected=this.focusDays?.get(k)
@@ -367,7 +372,7 @@ class LedgerCard extends HTMLElement{
  settings(){
   const c=this.cfg
   let adults=Object.fromEntries(Object.keys(c.people).map(k=>[k,this.names[k]]))
-  let s='<section class="row">'+sel("theme","Motyw",themes,this.c.theme||"auto")+sel("level","Szczegółowość",levels,this.c.level||"brief")+sel("layout","Układ pulpitu",layouts,this.c.layout||"simple")+toggles(this.c)+'</section><section><b>Osoby i strefy · 0.1.6</b><p>Rozwiń osobę, aby zmienić strefy, lub wybierz „Dodaj osobę”. Przy Dom wybierz „Zwykły pobyt” i zapisz osobę.</p><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
+  let s='<section class="row">'+sel("theme","Motyw",themes,this.c.theme||"auto")+sel("level","Szczegółowość",levels,this.c.level||"brief")+sel("layout","Układ pulpitu",layouts,this.c.layout||"simple")+toggles(this.c)+'</section><section><b>Osoby i strefy · 0.1.7</b><p>Rozwiń osobę, aby zmienić strefy, lub wybierz „Dodaj osobę”. Przy Dom wybierz „Zwykły pobyt” i zapisz osobę.</p><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
   for(let [k,p] of [...Object.entries(c.people),["",null]]){
    let q=p||{zones:{},sources:[],active:true,schedule:["07:00-15:00","07:00-15:00","07:00-15:00","07:00-15:00","07:00-15:00","",""],tolerance:15,pause:0,period:"month",length:28,anchor:"2024-01-01",compensate:true}
    s+='<details><summary>'+(k?this.who(k):"+ Dodaj osobę")+'</summary><form id="person" data-k="'+esc(k)+'">'+sel("entity","Osoba HA",this.entities("person",q.entity?[q.entity]:[]),q.entity)+flag("active","Monitoruj",q.active)+'<hr><b>Trackery · puste oznacza encję osoby</b><hr>'
