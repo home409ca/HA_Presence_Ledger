@@ -1,5 +1,18 @@
 # Historia zmian
 
+## 0.1.6
+
+- Oddzielne podsumowanie nieobecnych dni i brakujących godzin.
+- Wyjście i powrót w czasie pełnej zmiany nie pomniejszają normy. Surowe pobyty pozostają w historii.
+- Nieobecności w pracy i żłobku są wyliczane z grafiku i pobytów. Brak odczytu po zakończeniu planu może oznaczać nieobecność także przy awarii lokalizacji.
+- Trzy kolory kalendarza i neutralne dni bez planu.
+
+## 0.1.5
+
+- Szybkie oznaczanie obecności, niepełnego dnia, nieobecności i dnia wolnego z możliwością cofnięcia.
+- Strzałki do zmiany miesiąca, bardziej zwarty kalendarz i wiersze osób.
+- Opcjonalne podsumowania godzin i tabele, domyślnie ukryte. Można wyłączyć oznaczanie kliknięciem dnia.
+
 ## 0.1.4
 
 - Lista wybranych osób z miesięczną frekwencją i saldem.

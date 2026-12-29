@@ -41,13 +41,13 @@ class WorkTests(unittest.TestCase):
     def test_breaks_and_union(self):
         rows=[visit("07:00","10:00"),visit("09:00","11:00"),visit("12:00","15:00")]
         r=work(D,dict(P,pause=30),rows,{})
-        self.assertEqual((r["raw"],r["credit"],r["delta"]),(420,420,-60))
+        self.assertEqual((r["raw"],r["credit"],r["delta"]),(420,480,0))
 
     def test_custom(self):
         self.assertEqual(work(D,P,[visit("09:00","12:00")],{"plan":"09:00-12:00"})["delta"],0)
         self.assertEqual(work(D,P,[],{})["status"],"missing")
         self.assertEqual(work(D,P,[],{"status":"leave"})["delta"],0)
-        self.assertEqual(work(D,dict(P,count_absence=True),[],{"status":"absent"})["delta"],-480)
+        self.assertEqual(work(D,dict(P,count_absence=True),[],{"status":"absent"})["delta"],0)
 
     def test_separate(self):
         other=dict(Q,schedule=["09:00-14:00"]*7)
@@ -185,7 +185,7 @@ class DbTests(unittest.TestCase):
             return self.l.request("read",self.query,T+66000)["care"][0]
         self.assertEqual(child()["status"],"inferred")
         self.l.request("purge",dict(person="child.a",confirm="USUŃ"),T+65000)
-        self.assertEqual(child()["status"],"missing")
+        self.assertEqual(child()["status"],"absent")
         self.assertEqual(len(self.rows()),2)
 
     def test_settings_after_restart(self):
@@ -241,21 +241,74 @@ class DbTests(unittest.TestCase):
         r=self.l.request("read",dict(self.query,person=A,zone="zone.home"),T+10800)["zone_totals"][0]
         self.assertEqual((r["minutes"],r["current"],r["count"],r["uncertain"]),(90,60,2,1))
 
-    def test_absence_requires_continuous_signal(self):
+    def test_empty_shift_is_derived_not_stored(self):
         for minute in range(7*60,15*60+1):
             t=T+minute*60
-            self.l.tick({A:"home",Z:"Praca"},t,reported={A:t})
+            self.l.tick({A:"home",Z:"Praca"},t)
         r=self.l.request("read",self.query,T+16*3600)["work"][0]
-        self.assertEqual((r["status"],r["balance"]),("absent",-480))
+        self.assertEqual((r["status"],r["balance"]),("absent",0))
         self.l.request("day",dict(person=A,day=str(D),status="leave",note="urlop"),T+60000)
         self.assertEqual(self.l.request("read",self.query,T+60000)["work"][0]["balance"],0)
 
-    def test_stale_source_never_causes_debt(self):
+    def test_empty_days_never_create_records(self):
         for minute in range(420,901):
-            t=T+minute*60
-            self.l.tick({A:"home",Z:"Praca"},t,reported={A:T+420*60})
-        r=self.l.request("read",self.query,T+60000)["work"][0]
-        self.assertEqual((r["status"],r["balance"]),("missing",0))
+            self.l.tick({A:"home",Z:"Praca"},T+minute*60)
+        for _ in range(2):
+            data=self.l.request("read",self.query,T+70000)
+            self.assertEqual(data["work"][0]["status"],"absent")
+            self.assertEqual(data["care"][0]["status"],"absent")
+            self.assertEqual(data["totals"][A]["balance"],0)
+            self.assertEqual(data["totals"]["child.a"]["absences"],1)
+        with transaction(self.path) as db:
+            for table in ("days","visits"):
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0],0)
+
+    def test_days_and_hours_are_separate(self):
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+86400+7*3600,T+86400+12*3600,A)
+        r=self.l.request("read",dict(self.query,to=str(D+DAY)),T+2*86400)
+        t=r["totals"][A]
+        self.assertEqual((t["absences"],t["balance"],t["attended"]),(1,-180,1))
+        self.assertEqual([x["status"] for x in r["work"]],["absent","short"])
+        self.assertEqual([x["delta"] for x in r["work"]],[0,-180])
+
+    def test_pending_and_live(self):
+        for hour in (5,10):
+            data=self.l.request("read",self.query,T+hour*3600)
+            self.assertEqual([data[k][0]["status"] for k in ("work","care")],["pending","pending"])
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+7*3600,None,A,"open")
+            add(db,A,C,"care",T+6*3600,T+6*3600+600,A)
+        data=self.l.request("read",self.query,T+10*3600)
+        self.assertEqual([data[k][0]["status"] for k in ("work","care")],["ongoing","incomplete"])
+
+    def test_no_absence_on_day_off_or_before_pickup(self):
+        before=self.l.request("read",self.query,T+16*3600)
+        self.assertEqual(before["work"][0]["status"],"absent")
+        self.assertEqual(before["care"][0]["status"],"pending")
+        weekend=str(D+DAY*5)
+        after=self.l.request("read",{"from":weekend,"to":weekend},T+6*86400)
+        for group in ("work","care"):
+            self.assertEqual(after[group][0]["status"],"off")
+        for key in (A,"child.a"):
+            self.assertEqual(after["totals"][key]["absences"],0)
+
+    def test_breaks_preserve_measured_time_in_report(self):
+        with transaction(self.path) as db:
+            for start,end in ((7,10),(11,15)):
+                add(db,A,Z,"work",T+start*3600,T+end*3600,A)
+        r=self.l.request("read",self.query,T+70000)
+        row=r["work"][0]
+        self.assertEqual((row["status"],row["raw"],row["credit"],row["delta"]),("standard",420,480,0))
+        self.assertEqual(len(r["visits"]),2)
+        self.assertEqual(r["totals"][A]["absences"],0)
+
+    def test_partial_and_internal_trips(self):
+        for start,back,end,delta in [("07:00","13:00","15:00",0),("08:00","12:00","15:00",-180),
+                                    ("07:00","12:00","14:00",-180),("07:00","15:30","16:00",-270)]:
+            row=work(D,P,[visit(start,"10:00"),visit(back,end)],{})
+            self.assertEqual(row["delta"],delta)
+        self.assertTrue(work(D,P,[visit("08:00","16:00")],{})["partial_shift"])
 
     def test_ongoing_and_weekend(self):
         with transaction(self.path) as db:
@@ -305,7 +358,7 @@ class DbTests(unittest.TestCase):
         totals=self.l.request("read",dict(self.query,to=str(D+DAY*6)),T+7*86400)["totals"][A]
         self.assertEqual((totals["attended"],totals["planned"],totals["extra"]),(1,5,1))
         self.assertEqual(totals["balance"],240)
-        self.assertEqual(totals["unknown_month"],4)
+        self.assertEqual((totals["unknown_month"],totals["absences"]),(0,4))
 
     def test_declare_without_times_and_undo(self):
         now=T+70000
@@ -340,7 +393,8 @@ class DbTests(unittest.TestCase):
             self.l.request("day",args,now)
         self.l.request("day",dict(args,declare=False,previous=read()["edits"][A+"|"+str(D)]),now)
         self.assertEqual(read()["edits"][A+"|"+str(D)],old)
-        self.assertEqual(read()["work"][0]["delta"],-360)
+        self.assertEqual(read()["work"][0]["delta"],0)
+        self.assertEqual(read()["totals"][A]["absences"],1)
 
     def test_declaration_limits(self):
         now=T+70000
@@ -359,6 +413,37 @@ class DbTests(unittest.TestCase):
         r=self.l.request("read",self.query,T+70000)
         self.assertEqual((r["work"][0]["raw"],r["work"][0]["credit"]),(180,480))
         self.assertEqual(len(r["visits"]),1)
+
+    def test_quick_cycle_preserves_source_and_balance(self):
+        now=T+70000
+        with transaction(self.path) as db:
+            add(db,A,Z,"work",T+7*3600,T+10*3600,A)
+        def read():
+            return self.l.request("read",self.query,now)
+        for key in (A,"child.a"):
+            prev={}
+            for mark,count,plan in [("declared",1,1),("partial",1,1),("absent",0,1),("off",0,0)]:
+                args=dict(person=key,day=str(D),mark=mark,previous=prev)
+                self.l.request("day",args,now)
+                with self.assertRaises(ValueError):
+                    self.l.request("day",args,now)
+                report=read()
+                prev=report["edits"][key+"|"+str(D)]
+                self.assertEqual(prev["previous"],{})
+                t=report["totals"][key]
+                self.assertEqual((t["attended"],t["planned"],t["extra"]),(count,plan,0))
+                if key==A:
+                    row=report["work"][0]
+                    self.assertEqual(row["raw"],180)
+                    self.assertEqual(row["delta"],dict(declared=0,partial=None,absent=0,off=0)[mark])
+            self.l.request("day",dict(args,mark="undo",previous=prev),now)
+            self.assertNotIn(key+"|"+str(D),read()["edits"])
+        self.assertEqual(read()["work"][0]["delta"],-300)
+
+    def test_mark_validation(self):
+        for who,d,mark in [(B,D,"off"),(A,D+DAY,"declared"),(A,D,"bad"),(A,D,"undo")]:
+            with self.assertRaises(ValueError):
+                self.l.request("day",dict(person=who,day=str(d),mark=mark),T+70000)
 
     def test_csv(self):
         self.assertIn("'=TEST",export([dict(note="=TEST")]))

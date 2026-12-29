@@ -8,12 +8,13 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  try{
  const page=await b.newPage({viewport:{width:760,height:850}})
  page.setDefaultTimeout(4000)
+ await page.clock.setFixedTime(new Date("2026-01-05T16:00:00Z"))
  const errors=[]
  page.on("pageerror",err=>errors.push(String(err)))
  await page.setContent('<body></body>')
  const source=require("fs").readFileSync(path.resolve("custom_components/presence_ledger/ledger.js"),"utf8")
  await page.route("https://ledger.test/**",route=>route.fulfill({contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"},body:source}))
- await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.1.4"})
+ await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.1.6"})
  await page.evaluate(()=>customElements.whenDefined("presence-ledger-card"))
  assert.equal(await page.evaluate(()=>document.createElement("presence-ledger-card").setConfig instanceof Function),true)
  await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js"})
@@ -42,12 +43,22 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   await root.locator(".personRow").first().click()
   assert.equal(await root.locator(".sheet").count(),1)
   await root.locator(".sheet .grid button").first().click()
-  assert.equal(await root.locator(".sheet table").count()>0,true)
-  await root.locator(".sheet [data-a=declare]").click()
-  assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.declare),true)
+  assert.equal(await root.locator(".sheet table,.metrics").count(),0)
+  assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.mark),"declared")
+  await root.locator(".sheet [data-a=free]").click()
+  assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.mark),"off")
+  assert.equal(await root.locator(".months [data-a=next]").isVisible(),false)
+  await root.locator(".months [data-a=prev]").click()
+  assert.equal(await root.evaluate(el=>el.from),"2025-12-01")
+  await root.locator(".personRow").first().click()
+  assert.equal(await root.locator("[data-a=current]").count(),1)
+  await root.locator(".personRow").first().click()
+  await root.locator(".months [data-a=next]").click()
+  assert.equal(await root.evaluate(el=>el.from),"2026-01-01")
+  assert.equal(await root.locator(".months [data-a=next]").isVisible(),false)
   await root.locator(".personRow").last().click()
   await root.locator(".sheet").last().locator(".grid button").first().click()
-  await root.locator(".sheet").last().locator("[data-a=declare]").click()
+  assert.equal(await root.locator(".sheet table").count(),0)
   assert.equal(await page.evaluate(()=>sent.filter(m=>m.op==="day").at(-1).args.person),"child.a")
   assert.equal(await root.locator(".sheet").count(),2)
   await root.locator(".personRow").first().click()
@@ -111,8 +122,15 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   el.hass={states:{},callWS:async()=>r}
   el.setConfig(changed)
  },data)
- assert.deepEqual(await card.locator(".line span").allTextContents(),["Anna","17/23 dni","Saldo +1 h","Wojtek","11/23 dni","Saldo −2 h"])
+ assert.deepEqual(await card.locator(".line span").allTextContents(),["Anna","17/23 dni","Saldo +1 h","Wojtek","11/23 dni","Do odrobienia 2 h"])
  assert.equal(await card.locator("nav,header,.row,details").count(),0)
+ for(const [absences,balance,label] of [[1,0,"Nieobecność 1 dzień"],[1,-180,"Nieobecność 1 dzień i 3 h"],[0,-180,"Do odrobienia 3 h"],[2,-90,"Nieobecność 2 dni i 1 h 30 min"]]){
+  await card.evaluate((el,[absences,balance])=>{
+   Object.assign(el.data.totals["person.anna"],{absences,balance})
+   el.draw()
+  },[absences,balance])
+  assert.equal(await card.locator(".line").first().locator("span").last().textContent(),label)
+ }
  await page.setViewportSize({width:320,height:680})
  assert.equal(await card.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth),true)
  await card.locator(".line").first().click()
@@ -125,8 +143,8 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  assert.equal(await card.locator("header h2").textContent(),"Praca <A>")
  assert.equal(await card.locator("header a").count(),0)
  assert.equal(await card.locator("nav,[name=month],[data-a=refresh],details").count(),4)
- await card.locator("[name=month]").fill("2026-02")
- assert.equal(await card.evaluate(el=>el.to),"2026-02-28")
+ await card.locator("[name=month]").fill("2025-02")
+ assert.equal(await card.evaluate(el=>el.to),"2025-02-28")
  await editor.locator("[name=show_header]").uncheck()
  await editor.locator('[name=member][value="person.jan"]').uncheck()
  await card.evaluate(el=>el.setConfig(changed))
@@ -136,6 +154,40 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  assert.equal(await card.locator(".line").count(),0)
  await card.evaluate(el=>el.setConfig({view:"overview",person:"all",show_activity:false,show_tabs:false,show_range:false,show_header:false,show_refresh:false}))
  assert.equal(await card.locator("header,nav,details,main>.row").count(),0)
+ for(const field of ["show_metrics","show_details"])assert.equal(await editor.locator("[name="+field+"]").isChecked(),false)
+ await card.evaluate((el,r)=>{
+  el.hass={states:{},callWS:async m=>{
+   if(m.op==="read")return r
+   const {mark,person,day}=m.args
+   const row=r.work.find(x=>x.person===person&&x.day===day)
+   row.status=mark
+   r.edits[person+"|"+day]={status:mark,previous:{}}
+  }}
+  el.setConfig({view:"list",people:["person.anna"]})
+ },data)
+ await card.locator(".line").click()
+ const day=card.locator(".sheet .grid button").first()
+ for(const status of ["declared","partial","absent","off","declared"]){
+  await day.click()
+  await card.locator(".grid button."+status).first().waitFor()
+  assert.equal(await card.locator(".sheet table,.metrics").count(),0)
+  assert.equal(await card.locator(".grid button").last().isDisabled(),true)
+ }
+ assert.equal(await card.locator(".grid button.off").count(),0)
+ await card.evaluate(el=>el.setConfig({view:"list",people:["person.anna"],show_metrics:true,show_details:true,quick_marks:false}))
+ await card.locator(".line").click()
+ await day.click()
+ assert.equal(await card.locator(".sheet table").count()>0,true)
+ assert.equal(await card.locator(".metrics").count(),1)
+ assert.equal(await day.getAttribute("data-a"),"inspect")
+ assert.equal(await card.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth),true)
+ const colors=await card.evaluate(el=>{
+  const statuses=["standard","declared","extra","manual","inferred","ongoing","short","partial","absent","off","pending","sick","leave","holiday"]
+  el.data.work=statuses.map((status,i)=>({status,person:"person.anna",day:el.data.days[i].day}))
+  el.draw()
+  return Array.from(el.shadowRoot.querySelectorAll(".grid button"),b=>getComputedStyle(b).backgroundColor).slice(0,statuses.length)
+ })
+ assert.deepEqual(colors,[...Array(5).fill("rgb(180, 230, 198)"),...Array(3).fill("rgb(255, 225, 146)"),"rgb(255, 181, 173)",...Array(5).fill("rgba(0, 0, 0, 0)")])
  assert.deepEqual(errors,[])
  console.log("OK: 12 panel tabs, 7 card views, settings, correction and editor")
  }finally{await b.close()}

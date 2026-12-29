@@ -1,11 +1,10 @@
-# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.3
+# Audyt wymagań z sekcji 14 · wydanie testowe 0.1.6
 
 ## Wyniki lokalne
 
-Wersja 0.1.3 obejmuje też próby wspólnego wykazu, 18/20 dni dziecka, zamknięcia placówki, miesięcznych sald niezależnych osób, soboty, trwającej zmiany, utraty świeżości raportów i dzielenia pobytu w domu o północy. W Edge sprawdzono 3 poziomy, 4 motywy oraz ukrywanie grafiku dla domu. Zalecana próba w HA obejmuje dodatkowo sprawdzenie opcji Konfiguruj, świeżości aktualizacji person.* oraz raportu po zakończeniu zmiany.
+Testy obejmują SQLite, brak automatycznych wpisów dla dni bez wizyt, niezależne salda, wyjścia w trakcie pracy, nieobecności w pracy i żłobku oraz kalendarz. Test Playwright w Edge używa danych z silnika i symulacji interfejsu HA. Test połączenia z działającym serwerem pozostaje do wykonania.
 
-
-Python 3.12.16 wykonał 36 testów jednostkowe i integracyjne silnika z rzeczywistymi plikami SQLite w katalogu tymczasowym. Node.js sprawdził składnię modułu. Test Playwright w Edge używał odpowiedzi wygenerowanej przez silnik i symulacji interfejsu HA. Nie jest to test połączenia z działającym serwerem.
+W tej wersji późniejsza decyzja użytkownika zastępuje wymóg ciągłości sygnału ze specyfikacji. Po zakończeniu planu raport oznacza dni bez wizyty jako nieobecność. Ręczne oznaczenia mają pierwszeństwo.
 
 | Obszar | Co sprawdzono lokalnie | Co pozostaje |
 | --- | --- | --- |
@@ -13,7 +12,7 @@ Python 3.12.16 wykonał 36 testów jednostkowe i integracyjne silnika z rzeczywi
 | Historia | Stabilizacja, krótki skok, wejście, wyjście, utrata źródła i strefy, restart, retencja, rollback, korekta, usuwanie | Restart rzeczywistego HA, zmiana nazwy strefy przez UI i kontrola kopii |
 | Praca | Wszystkie sześć przykładów specyfikacji, sumowanie i przecięcia, urlop, wyjątek, zatwierdzenie, bilans i zmiany czasu | Długookresowy test przenoszenia po retencji i planów nocnych |
 | Opieka | 07:18–15:42 daje 504 minuty, ten sam lub drugi opiekun, przejazd, powrót, wspólna wizyta, nieobecność i usunięcie | Ręczna zmiana opiekuna i korekta obu godzin na serwerze |
-| Frontend | Nawigacja 12 zakładek i 6 widoków, kliknięcie dnia, zmiana tolerancji, przesłanie edycji, zdarzenie edytora | Motywy HA, urządzenia mobilne, uprawnienia, pobranie CSV z przeglądarki HA |
+| Frontend | Nawigacja 12 zakładek i 7 widoków, kliknięcie dnia, zmiana tolerancji, przesłanie edycji, zdarzenie edytora | Motywy HA, urządzenia mobilne, uprawnienia, pobranie CSV z przeglądarki HA |
 | Dystrybucja | Składnia Python i JS oraz parsowanie JSON | HA Core, HACS, walidacja workflow na GitHub i logi |
 
 Pomiar rozmiaru dla 8760 symulowanych pobytów z indeksami wyniósł 1 708 032 B. Jest to przykład z krótkimi nazwami i pustymi notatkami. Nie prognozuje zużycia procesora ani rozmiaru kopii zapasowych. Jeden tysiąc identycznych obserwacji w teście stabilizacji spowodował wstawienie jednego pobytu.

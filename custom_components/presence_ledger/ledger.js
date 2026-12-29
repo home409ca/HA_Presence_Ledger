@@ -7,7 +7,7 @@ const signed=n=>n>0?"+"+hm(n):hm(n)
 const levels={brief:"Skrót",normal:"Standard",detail:"Szczegóły"}
 const preferences={show_metrics:"Obecność i zaliczone godziny",show_details:"Szczegóły dnia i tabele",quick_marks:"Zmieniaj oznaczenie kliknięciem dnia"}
 const toggles=c=>Object.entries(preferences).map(([k,label])=>flag(k,label,c[k]??(k==="quick_marks"))).join("")
-const labels={partial:"Niepełny dzień",declared:"Ręczna deklaracja",closed:"Placówka zamknięta",extra:"Praca w dniu wolnym",ongoing:"Dzień w toku",remote:"Praca zdalna",trip:"Delegacja",standard:"Pełny dzień",shift:"Przesunięcie",short:"Krótszy",long:"Dłuższy",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
+const labels={pending:"Oczekiwanie",partial:"Niepełny dzień",declared:"Ręczna deklaracja",closed:"Placówka zamknięta",extra:"Praca w dniu wolnym",ongoing:"Dzień w toku",remote:"Praca zdalna",trip:"Delegacja",standard:"Pełny dzień",shift:"Przesunięcie",short:"Krótszy",long:"Dłuższy",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
 const kinds={other:"Zwykły pobyt (np. Dom)",work:"Praca",care:"Opieka"}
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
 const options=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${esc(k)}" ${(Array.isArray(v)?v.includes(k):v===k)?"selected":""}>${esc(t)}</option>`).join("")
@@ -67,15 +67,10 @@ main .grid{gap:5px;max-width:570px;margin:auto;width:100%}
 main .grid button{font-size:13px;min-height:32px;padding:4px 0;border:0;border-radius:7px;background:transparent}
 main .grid .selected{outline:2px solid var(--accent);outline-offset:1px}
 main .grid :disabled{cursor:default}main .grid .future{color:var(--muted);opacity:.62}
-main :is(.grid button,.dot):is(.standard,.long,.shift,.inferred,.complete){background:#b4e6c6;color:#124c30}
-main :is(.grid button,.dot).extra{background:#a3ff12;color:#1d4400;font-weight:750}
-main :is(.grid button,.dot):is(.short,.partial,.incomplete,.review,.interrupted){background:#ffe192;color:#5a4000}
+main :is(.grid button,.dot):is(.standard,.long,.shift,.inferred,.complete,.extra,.manual,.declared){background:#b4e6c6;color:#124c30}
+main :is(.grid button,.dot):is(.short,.partial,.incomplete,.review,.interrupted,.ongoing){background:#ffe192;color:#5a4000}
 main :is(.grid button,.dot).absent{background:#ffb5ad;color:#791f1a}
-main :is(.grid button,.dot):is(.off,.holiday,.closed){background:transparent}
-main :is(.grid button,.dot):is(.leave,.remote,.trip){background:#c9e6ff;color:#113e6d}
-main :is(.grid button,.dot).sick{background:#e2d4ff;color:#462581}
-main :is(.grid button,.dot).missing{background:transparent;box-shadow:inset 0 0 0 1px #be901a;color:var(--ink)}
-main .ongoing{border-bottom:2px solid var(--accent)!important}
+main :is(.grid button,.dot):is(.pending,.missing,.off,.holiday,.closed,.leave,.sick,.remote,.trip,.other){background:transparent}
 .legend{display:block;text-align:center}.legend i{margin:0 4px 0 9px}
 main[data-layout=compact] .summary{display:block}
 main[data-layout=calendar] .summary{grid-template-columns:2fr 1fr}
@@ -89,7 +84,7 @@ main .personRow+.personRow{border-top:1px solid var(--line)}
 .personRow span{min-width:0;overflow-wrap:anywhere}.personRow small{display:block;font-size:12px}
 .personRow b{font-size:16px;font-weight:600}.ratio{font-size:24px;font-weight:600;letter-spacing:-.7px}
 .ratio small:first-child,.amount small{display:inline;font-size:16px;letter-spacing:0;font-weight:400}
-.net{text-align:right}.net b{font-size:20px}
+.net{text-align:right}.net b{display:block;font-size:16px}.net{font-size:12px}
 @container(max-width:440px){main .roster{padding:0 10px}.personRow b{font-size:14px}.ratio{font-size:20px}.ratio small:first-child{font-size:13px}.personRow small{font-size:11px}}
 .arrow{width:7px;height:7px;transform:rotate(45deg);border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);justify-self:center}
 [aria-expanded=true] .arrow{transform:rotate(225deg)}.roster .sheet{padding:0 0 16px;margin:0;border-bottom:1px solid var(--line)}
@@ -98,7 +93,7 @@ main[data-layout=compact] .summary:has(.grid){display:grid}
 @container(max-width:440px){main .personRow{grid-template-columns:1fr .95fr 1.2fr 10px;gap:4px}main .net b{font-size:16px}}
 main .declare{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
 main .declare button{font-weight:600;color:var(--accent);border:1px solid var(--accent);padding:6px 10px}
-main :is(.grid button,.dot).declared{background:#b4e6c6;color:#124c30;box-shadow:inset 0 -3px #187257}
+
 
 fieldset{width:100%;display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--divider-color,#ddd);border-radius:10px}
 main[data-list] .roster{margin:0;padding:0;border:none;background:transparent}
@@ -124,7 +119,7 @@ main .months button{background:transparent;border:0;color:var(--accent);font-siz
 main .months button.current{width:auto;padding:0 10px;font-size:13px;border-radius:20px}
 main .months button:disabled{visibility:hidden}
 main .grid{gap:3px}main .grid button{border-radius:16px;min-height:31px;touch-action:manipulation}
-main .grid button.declared{box-shadow:none}
+
 main .declare{gap:5px;margin:5px 0 0}main .declare button{font-size:12px;padding:5px 9px;border-radius:20px}
 ha-card main .row{gap:5px;margin-bottom:6px}ha-card main .row :is(input,select){padding:5px 8px;border-radius:14px}
 ha-card main header h2{margin:4px 0}ha-card main nav{margin:2px 0 6px}
@@ -225,7 +220,7 @@ class LedgerCard extends HTMLElement{
   const quick=rows.length===1?this.declaration(rows[0]):""
   const mark=r=>quick?"":this.declaration(r)
   return quick+(adults.length?this.table("Dzień|Osoba|Stan|Wejście|Wyjście|Pomiar|Zaliczone|Bilans dnia|Saldo|",adults.map(r=>[
-   r.day,this.who(r.person),this.status(r.status)+mark(r),clock(r.first),clock(r.last),r.raw?hm(r.raw):"—",hm(r.credit),signed(r.delta),signed(r.balance),correction(r)])):"")+
+   r.day,this.who(r.person),this.status(r.partial_shift?"partial":r.status)+mark(r),clock(r.first),clock(r.last),r.raw?hm(r.raw):"—",hm(r.credit),signed(r.delta),signed(r.balance),correction(r)])):"")+
    (kids.length?this.table("Dzień|Dziecko|Przywiezienie|Odbiór|Stan|",kids.map(r=>[
     r.day,this.who(r.person),r.driver?this.who(r.driver)+" · "+clock(r.first):"—",r.collector?this.who(r.collector)+" · "+clock(r.last):"—",this.status(r.status)+mark(r),correction(r)])):"")
  }
@@ -234,13 +229,22 @@ class LedgerCard extends HTMLElement{
   if(!rows.length)return ""
   return this.table("Dzień|Osoba|Strefa|Czas",rows.slice().reverse().map(r=>[r.day,this.who(r.person),esc(this.name(r.zone)),hm(r.minutes)]))
  }
- listRow(k,t,child,open){
-  const settled=t?.settled&&t.balance!=null
-  const minutes=settled?t.balance:0
+ settlement(t){
+  if(!t)return ""
+  const days=t.absences||0
+  const minutes=(t.range_settled??t.settled)?(t.range_balance??t.balance):null
   const abs=Math.abs(minutes),hours=Math.floor(abs/60),rest=abs%60
-  const duration=(minutes<0?"−":minutes>0?"+":"")+(hours||!rest?hours+" h":"")+(rest?(hours?" ":"")+rest+" min":"")
-  const partial=!!t?.unknown_month
-  const net=child?"Żłobek":!t?"":`Saldo <b class="${!settled?"":minutes<0?"minus":minutes>0?"plus":""}">${settled?duration:"—"}</b>${partial&&settled?"<small>częściowe</small>":""}`
+  const duration=(hours||!rest?hours+" h":"")+(rest?(hours?" ":"")+rest+" min":"")
+  const surplus=minutes>0?`Saldo <b class="plus">+${duration}</b>`:""
+  if(days){
+   const count=days+(days===1?" dzień":" dni")
+   return `Nieobecność <b class="minus">${count}${minutes<0?" i "+duration:""}</b>`+(surplus?"<small>"+surplus+"</small>":"")
+  }
+  if(minutes<0)return `Do odrobienia <b class="minus">${duration}</b>`
+  return surplus||(minutes==null?"—":"Saldo 0 h")
+ }
+ listRow(k,t,child,open){
+  const net=child?"Żłobek":this.settlement(t)
   const days=t?`${t.attended}/${t.planned} dni${t.extra?"<small>+"+t.extra+" poza planem</small>":""}`:"Bez planu"
   return `<button class="personRow line" aria-expanded="${open}" data-a="expand" data-v="${esc(k)}"><span><b>${this.who(k)}</b></span><span>${days}</span><span>${net}</span></button>`
  }
@@ -250,9 +254,7 @@ class LedgerCard extends HTMLElement{
   if(!keys.length)return "<p>Brak osób dla tego widoku.</p>"
   const result=keys.map(k=>{
    const t=d.totals[k],child=!!this.cfg.children[k]
-   const b=t?.settled?t.balance:null
-   const balance=b==null?"Bez rozliczenia":b<0?"Do odrobienia":b>0?"Nadwyżka":"Na zero"
-   const note=child?"Żłobek":t?("Praca"+(t.unknown_month?" · saldo częściowe":"")):"Pobyty"
+   const note=child?"Żłobek":t?"Praca":"Pobyty"
    const places=(d.ordinary||[]).filter(r=>r.person===k)
    const today=places.filter(r=>r.day===this.day)
    const summary=t?`<span class="ratio">${t.attended}<small>/${t.planned} dni</small>${t.extra?'<small> + '+t.extra+' poza planem</small>':""}</span>`:
@@ -260,13 +262,13 @@ class LedgerCard extends HTMLElement{
    const open=this.expanded?.get(k)??(level!=="brief")
    const head=list?this.listRow(k,t,child,open):`<button class="personRow" aria-expanded="${open}" data-a="expand" data-v="${esc(k)}">
     <span><b>${this.who(k)}</b><small>${note}</small></span>${summary}
-    <span class="net">${child||!t?"":`<small>${balance}${this.period!=="current_month"&&t.period?" · "+esc(t.period.slice(0,7)):""}</small><b class="${b<0?"minus":b>0?"plus":""}">${b==null?"—":hm(Math.abs(b))}</b>`}</span>
+    <span class="net">${child?"":this.settlement(t)}</span>
     <i aria-hidden="true" class="arrow"></i></button>`
    if(!open)return head
    const selected=this.focusDays?.get(k)
    const rows=(child?d.care:d.work).filter(r=>r.person===k)
    const picked=rows.filter(r=>r.day===selected)
-   const visible=selected?picked:rows.filter(r=>!child||!["missing","off"].includes(r.status))
+   const visible=selected?picked:rows.filter(r=>!child||!["missing","pending","off"].includes(r.status))
    const days=(label,items,kind)=>items?.length?`<div class="dates"><i class="dot ${kind}"></i>${label} <span>${items.map(x=>btn("inspect",x.slice(8)+"."+x.slice(5,7),k+"|"+x)).join("")}</span></div>`:""
    let meta=this.c.show_metrics&&t&&!child?`<div class="metrics"><span>Obecność <b>${hm(t.raw)}</b></span><span>Zaliczone <b>${hm(t.credit)}</b></span></div>`:""
    if(this.c.show_details&&t)meta+=days(child?"Nieobecności":"Poza pracą",t.absent_dates,"absent")+days("Krócej",t.short_dates,"short")
@@ -301,7 +303,7 @@ class LedgerCard extends HTMLElement{
    `<div class="months"><button data-a="prev" aria-label="Poprzedni miesiąc">‹</button><b>${title}</b><button data-a="next" aria-label="Następny miesiąc" ${month>=current?"disabled":""}>›</button></div>`:""
   const quick=this.c.quick_marks!==false&&!!(this.cfg.children[key]||Object.values(this.cfg.people[key]?.zones||{}).includes("work"))
   return '<div class="monthGrid">'+arrows+'<div class="grid">'+["Pn","Wt","Śr","Cz","Pt","So","Nd"].map(x=>"<small>"+x+"</small>").join("")+"<span></span>".repeat(days[0].weekday)+days.map(x=>{
-   const r=lookup.get(x.day),status=r?.status||"future"
+   const r=lookup.get(x.day),status=r?.partial_shift?"partial":r?.status||"future"
    const text=x.day+" · "+(labels[status]||"")+(r?.raw?" · "+hm(r.raw):"")
    const cycle=quick&&r&&x.day<=this.data.today
    return `<button ${x.day>this.data.today?"disabled":""} data-a="${cycle?"cycle":"inspect"}" data-v="${esc(key)}|${x.day}" class="${status} ${x.day===((["list","overview","report"].includes(this.view))?this.focusDays?.get(key):this.day)?"selected":""}" aria-label="${esc(text)}" title="${esc(text)}${cycle?" · Kliknij, aby zmienić oznaczenie":""}">${Number(x.day.slice(-2))}</button>`
@@ -310,7 +312,7 @@ class LedgerCard extends HTMLElement{
  calendar(){
   const d=this.data
   return Object.keys(d.totals).map(k=>'<section><h3>'+this.who(k)+'</h3>'+this.grid([...d.work,...d.care].filter(r=>r.person===k),k)+'</section>').join("")+
-   '<small class="legend">'+["standard","short","absent","extra","declared","missing","off"].map(k=>this.status(k)).join(" ")+'</small>'+this.details()
+   '<small class="legend">'+["standard","partial","absent"].map(k=>this.status(k)).join(" ")+'</small>'+this.details()
  }
  details(){
   let d=this.data,x=d.days.find(r=>r.day===this.day)
@@ -339,7 +341,7 @@ class LedgerCard extends HTMLElement{
    case "review":return "<h3>Niepewne pobyty</h3>"+this.visitTable(d.visits.filter(v=>["interrupted","review"].includes(v.quality)))+"<h3>Dni wymagające uwagi</h3>"+this.daily([...d.work,...d.care].filter(r=>r.review||["review","incomplete"].includes(r.status)))
    case "report":return this.overview()+(this.c.show_chart===false?"":"<h3>Obecność dzienna</h3>"+d.work.filter(r=>r.raw).map(r=>`<p>${r.day} · ${this.who(r.person)} · ${hm(r.raw)}</p><div class="bar" style="width:${Math.min(100,r.raw/14.4)}%"></div>`).join(""))+this.daily([...d.work,...d.care])+this.exports()
    case "work":return btn("page","Harmonogramy","settings")+this.daily(d.work)
-   case "care":return btn("page","Reguły opieki","settings")+this.daily(d.care.filter(r=>!["missing","off"].includes(r.status)).reverse())
+   case "care":return btn("page","Reguły opieki","settings")+this.daily(d.care.filter(r=>!["missing","pending","off"].includes(r.status)).reverse())
    case "settings":return this.settings()
    case "edit":return this.edit()
    case "csv":return this.exports()
@@ -365,7 +367,7 @@ class LedgerCard extends HTMLElement{
  settings(){
   const c=this.cfg
   let adults=Object.fromEntries(Object.keys(c.people).map(k=>[k,this.names[k]]))
-  let s='<section class="row">'+sel("theme","Motyw",themes,this.c.theme||"auto")+sel("level","Szczegółowość",levels,this.c.level||"brief")+sel("layout","Układ pulpitu",layouts,this.c.layout||"simple")+toggles(this.c)+'</section><section><b>Osoby i strefy · 0.1.5</b><p>Rozwiń osobę, aby zmienić strefy, lub wybierz „Dodaj osobę”. Przy Dom wybierz „Zwykły pobyt” i zapisz osobę.</p><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
+  let s='<section class="row">'+sel("theme","Motyw",themes,this.c.theme||"auto")+sel("level","Szczegółowość",levels,this.c.level||"brief")+sel("layout","Układ pulpitu",layouts,this.c.layout||"simple")+toggles(this.c)+'</section><section><b>Osoby i strefy · 0.1.6</b><p>Rozwiń osobę, aby zmienić strefy, lub wybierz „Dodaj osobę”. Przy Dom wybierz „Zwykły pobyt” i zapisz osobę.</p><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></section>'
   for(let [k,p] of [...Object.entries(c.people),["",null]]){
    let q=p||{zones:{},sources:[],active:true,schedule:["07:00-15:00","07:00-15:00","07:00-15:00","07:00-15:00","07:00-15:00","",""],tolerance:15,pause:0,period:"month",length:28,anchor:"2024-01-01",compensate:true}
    s+='<details><summary>'+(k?this.who(k):"+ Dodaj osobę")+'</summary><form id="person" data-k="'+esc(k)+'">'+sel("entity","Osoba HA",this.entities("person",q.entity?[q.entity]:[]),q.entity)+flag("active","Monitoruj",q.active)+'<hr><b>Trackery · puste oznacza encję osoby</b><hr>'

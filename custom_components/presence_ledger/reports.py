@@ -49,14 +49,17 @@ def work(day,p,visits,change,previous=""):
         status = "incomplete"
     elif not segments:
         status = "missing" if plan else "off"
+    elif (plan and len(segments)>1 and first<=start+tol*60 and
+          segments[-1][0]<end and last>=end-tol*60):
+        # Internal exits never reduce a covered shift. Do not invent overtime.
+        credit = raw if raw>norm+tol and (first<start-tol*60 or last>end+tol*60) else norm
+        status = "long" if credit>norm else "standard"
     elif plan and (abs(credit-norm)<=tol or
-            (abs(shift)<=tol and abs(last-end)<=tol*60 and (last-first)//60-raw<=tol)):
+            (abs(shift)<=tol and abs(last-end)<=tol*60)):
         credit = norm
         status = "shift" if abs(shift)>tol else "standard"
     else:
         status = "short" if credit < norm else "long"
-    if status=="missing" and change.get("auto_outside")==plan:
-        status="absent"
     if not plan and segments and not uncertain:
         status="extra"
     status = change.get("status") or status
@@ -66,13 +69,17 @@ def work(day,p,visits,change,previous=""):
         credit = norm if plan else raw
     elif "previous" in change and status in ("absent","off","partial"):
         credit = raw if status=="partial" else 0
+    if status=="absent":
+        credit=0
     delta = credit-norm
     if status in ("missing","incomplete","review","partial"):
         delta = None
-    elif status in ("off","leave","sick","holiday","other","remote","trip"):
+    elif status in ("absent","off","leave","sick","holiday","other","remote","trip"):
         delta = 0
     needs = status in ("incomplete","review","missing","partial")
-    return dict(day=str(day),plan=plan,first=first,last=last,raw=raw,credit=credit,
+    partial_shift=bool(plan and first and (first>start+tol*60 or last<end-tol*60)
+                       and not change.get("status"))
+    return dict(day=str(day),plan=plan,partial_shift=partial_shift,first=first,last=last,raw=raw,credit=credit,
                 norm=norm,shift=shift,delta=delta,status=status,review=needs,
                 posted=0 if needs else (delta or 0),note=change.get("note",""),manual=bool(change) and "auto_outside" not in change)
 
@@ -188,9 +195,8 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
             continue
         rows=[]
         own=[v for v in data if v["person"]==k and v["kind"]=="work"]
-        first = min([begin]+[local(v["start"]).date() for v in own]+[date.fromisoformat(d) for who,d in edits if who==k])
         p=dict(p,period="month",compensate=True,carry=False)
-        day = max(period(begin,p),first)
+        day = period(begin,p)
         index=0
         while day<=min(finish,today):
             prev=day-DAY
@@ -207,8 +213,12 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
                 r=work(day,p,near,edits.get((k,str(day)),{}),prior)
             except ValueError:
                 r=work(day,p,near,{"plan":"","status":"review","note":"Sprawdź godzinę zmiany czasu"})
+            # An empty scheduled day is derived on read, never inserted into days.
             if r["plan"] and not r["manual"] and now < bounds(day,r["plan"])[1]:
-                r.update(status="ongoing",delta=None,posted=0,review=False)
+                started=r["first"] is not None or r["status"]=="incomplete"
+                r.update(status="ongoing" if started else "pending",delta=None,posted=0,review=False)
+            elif r["status"]=="missing" and r["plan"]:
+                r.update(status="absent",credit=0,delta=0,posted=0,review=False)
             elif r["status"]=="incomplete" and any(v["quality"]=="open" and not v["end"] and local(v["start"]).date()==day for v in near):
                 r.update(status="ongoing",review=False)
             rows.append(dict(person=k,**r))
@@ -221,6 +231,9 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
         totals.update(absent_dates=[r["day"] for r in visible if r["status"]=="absent"],
                       unknown_dates=[r["day"] for r in visible if r["review"]],
                       short_dates=[r["day"] for r in visible if r["status"]=="short"],
+                      absences=sum(r["status"]=="absent" and bool(r["plan"]) for r in visible),
+                      range_balance=sum(r["posted"] for r in visible),
+                      range_settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in visible),
                       unknown_month=sum(r["review"] for r in month),
                       settled=any(r["delta"] is not None and (r["plan"] or r["raw"]) for r in month))
         planned={d["day"] for d in result["days"]
@@ -250,12 +263,18 @@ def report(db,c,begin,finish,now,person="",zone="",kind=""):
                  if d["weekday"] in r.get("weekdays",[0,1,2,3,4])
                  and edits.get((k,d["day"]),{}).get("status")!="closed"}
         attendance={v["day"] for v in rows if attended(v)}
+        for v in rows:
+            if v["status"]!="missing":
+                continue
+            if v["day"] not in planned:
+                v["status"]="off"
+            elif v["day"]<str(today) or local(now).strftime("%H:%M")>r["pick"][6:]:
+                v["status"]="absent"
+            else:
+                v["status"]="pending"
         result["totals"][k]=dict(summarize(rows),planned=len(planned),
             attended=len(attendance & planned),extra=len(attendance-planned),
             absent_dates=[v["day"] for v in rows if v["status"]=="absent"])
-        for v in rows:
-            if v["status"]=="missing" and v["day"] not in planned:
-                v["status"]="off"
     result["edits"]={k+"|"+d:v for (k,d),v in edits.items() if str(begin)<=d<=str(finish) and (not person or person==k)}
     return result
 
