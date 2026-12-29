@@ -1,8 +1,10 @@
-# Weryfikacja HA Presence Ledger 0.2.0
+# Weryfikacja HA Presence Ledger 0.2.2
 
 Nowsze wymagania ograniczają integrację do pracy i opieki. Historyczna specyfikacja opisuje również funkcje usunięte z aktualnej wersji.
 
 ## Testy lokalne
+
+W wersji 0.2.2 test przeglądarkowy dodatkowo przekazuje dane z karty do silnika Python przez `tests/day_bridge.py`. Każde żądanie ponownie otwiera tę samą tymczasową bazę SQLite. Sprawdzane są nadgodziny, praca zdalna, inne godziny, ich kolory i zastępowanie korekty. Połączenie WebSocket rzeczywistego serwera wymaga osobnej próby.
 
 - Python i SQLite w katalogu tymczasowym. Sprawdzenie migracji schematu 1 → 2 obejmuje wizyty otwarte i zakończone, zachowanie danych pracy i opieki, pustą konfigurację, ponowny start i wycofanie zmian przy błędnej konfiguracji.
 - Korekty pracy. Testy obejmują nadgodziny, inne godziny, zmianę nocną, pracę zdalną, zachowanie oryginalnego pomiaru, odrzucanie niepoprawnych danych i konfliktów zapisu.

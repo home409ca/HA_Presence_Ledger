@@ -1,31 +1,32 @@
 # HA Presence Ledger
 
-**0.2.0 · Home Assistant · praca i opieka**
+**0.2.2 · Home Assistant · praca i opieka**
 
-> **Przed aktualizacją wykonaj kopię zapasową Home Assistant obejmującą konfigurację i bazę `/config/.storage/presence_ledger.sqlite`.** Przy pierwszym uruchomieniu wersji 0.2.0 integracja trwale usuwa z własnej bazy zwykłe pobyty (typ `other`), także otwarte, oraz przypisania takich stref. Usunięcie nie dotyczy stref ani encji w samym Home Assistant. Przywrócenie usuniętej historii wymaga wcześniejszej kopii.
+> **Przed aktualizacją wykonaj kopię zapasową Home Assistant obejmującą konfigurację i bazę `/config/.storage/presence_ledger.sqlite`.** Przy aktualizacji z wersji starszej niż 0.2.0 integracja trwale usuwa z własnej bazy zwykłe pobyty (typ `other`), także otwarte, oraz przypisania takich stref. Usunięcie nie dotyczy stref ani encji w samym Home Assistant. Przywrócenie usuniętej historii wymaga wcześniejszej kopii.
 
-Migracja zachowuje pracę, opiekę i ich korekty. Usuwa profile służące wyłącznie do zwykłych pobytów. Jeżeli taki profil ma wcześniejszą historię pracy lub opieki, pozostaje wyłączony do ponownego przypisania stref. Gdy nie zostaje żadna osoba, można dodać nową w Ustawieniach. Poprzednia wersja nie obsługuje nowego schematu bazy.
+Migracja zachowuje pracę, opiekę i ich korekty. Usuwa profile służące wyłącznie do zwykłych pobytów. Jeżeli taki profil ma wcześniejszą historię pracy lub opieki, pozostaje wyłączony do ponownego przypisania stref. Gdy nie zostaje żadna osoba, można dodać nową w Ustawieniach. Wersje sprzed 0.2.0 nie obsługują nowego schematu bazy.
 
 ## Korzystanie
 
 - **Pulpit** pokazuje frekwencję i rozliczenie każdej osoby. Kliknij osobę, aby rozwinąć kalendarz. Strzałki zmieniają miesiąc.
-- **Kalendarz** pokazuje na zielono pełną obecność, na żółto dzień niepełny lub trwający, na czerwono nieobecność. Dni wolne pozostają bez koloru.
-- **Historia** łączy pracę, opiekę, korekty i pobyty. Zaznacz **Do sprawdzenia**, aby zobaczyć tylko pozycje wymagające uwagi. Wpis pracy można poprawić przyciskiem **Edytuj**. Przy opiece przejdź do właściwego dnia w kalendarzu.
+- **Kalendarz** pokazuje na zielono pełną obecność, na żółto dzień niepełny lub trwający, na czerwono nieobecność. Praca zdalna jest fioletowa, przesunięta pełna zmiana niebieska, a nadgodziny jaskrawozielone. Dni wolne pozostają bez koloru.
+- **Historia** łączy pracę, opiekę, korekty i pobyty. Zaznacz **Do sprawdzenia**, aby zobaczyć tylko pozycje wymagające uwagi. Wpis pracy można poprawić przyciskiem **Edytuj**. Wybór daty pokazuje pojedynczy dzień, także wolny. Okres można zmienić na tydzień, miesiąc lub zakres Od–Do. Wybierz **Zmień status** → **Byłem w pracy**, **Urlop** albo **Wolne/Święto**. Nazwa „Urlop” obejmuje też automatycznie wykrytą nieobecność w pracy. Zmiana etykiety nie zmienia rozliczenia. W sekcji **Pobyty** usuń pojedynczy wpis lub wszystkie pobyty wskazanej osoby w Domu (także poza filtrem dat). Usunięcie pomiarów może zmienić wyliczenia. Aktywna strefa będzie nadal rejestrować pobyty.
+- Przy opiece przejdź do właściwego dnia w kalendarzu.
 - **Ustawienia** zawierają osoby, strefy, grafik i reguły opieki. Opcje wyglądu oraz ustawienia zaawansowane są zwinięte.
 
 ## Szybka edycja
 
-Przy włączonym szybkim oznaczaniu kliknięcia zapisują kolejno obecność, niepełny dzień, nieobecność i dzień wolny. Pierwsze wybranie już żółtego dnia pracy pokazuje **Edytuj** bez zmiany odczytu. Następne kliknięcie tego dnia zmieni kolor na czerwony. Przy wyłączonym szybkim oznaczaniu kliknięcie jedynie wybiera datę.
+W minionym dniu pracy żółty status wybrany kliknięciem jest podglądem. Wybierz **Edytuj**, wskaż powód korekty i kliknij **Zapisz**. Przejście do innej daty bez zapisu przywraca poprzedni stan. Kolejne kliknięcie tej samej daty przechodzi do następnego statusu. Pierwsze wybranie już żółtego dnia pracy pokazuje **Edytuj** bez zmiany odczytu. Jeśli dzień ma zapisaną korektę, zmiana na zwykłą obecność, nieobecność lub dzień wolny jest tylko podglądem z przerywanym obrysem. Kliknij **Zapisz**, aby zastąpić korektę, lub **Anuluj**, aby ją zachować. Pozostałe oznaczenia zapisują się automatycznie. Przy wyłączonym szybkim oznaczaniu kliknięcie jedynie wybiera datę.
 
 - **Nadgodziny** – podaj dodatkowy czas, np. `01:30`. Zaliczymy normę z grafiku i wskazane 90 minut. Korekta zastępuje wcześniejszy wynik dnia, więc kolejne zapisy nie sumują się.
-- **Inne godziny pracy** – podaj początek i koniec pracy. Koniec wcześniejszy niż początek oznacza pracę przez północ. Obowiązuje tolerancja danej osoby.
+- **Inne godziny pracy** – podaj początek i koniec pracy. Koniec wcześniejszy niż początek oznacza pracę przez północ. Wpis ręczny liczy się co do minuty. Przy normie 8 h wpis 7 h 59 min jest żółty, 8 h niebieski, a 8 h 1 min jaskrawozielony. Tolerancja dotyczy pomiarów automatycznych.
 - **Praca zdalna** – bez godzin. Dzień liczy się do frekwencji, zaliczamy normę bez nadgodzin.
 
 Pomiary źródłowe pozostają w bazie. Żadna z tych opcji nie wymaga wpisywania powodu. Dziecko nie ma formularza rozliczania pracy.
 
 ## Zasady rozliczenia
 
-Pełne dni nieobecności są liczone osobno od brakujących godzin. Przykładowy wynik to „Nieobecność 2 dni i 3h”. Bez pełnego dnia wynik brzmi „Do odrobienia 3h”. Nadgodziny są niebieskie. Przy zerowym saldzie bez nieobecności pole pozostaje puste.
+Pełne dni nieobecności są liczone osobno od brakujących godzin. Przykładowy wynik to „Urlop 2 dni i 3h”. Bez pełnego dnia wynik brzmi „Do odrobienia 3h”. Nadgodziny są niebieskie. Przy zerowym saldzie bez nieobecności pole pozostaje puste.
 
 Grafik, tolerancja i miesięczne saldo są osobne dla każdej osoby. Wyjście i powrót w czasie zmiany nie zmniejszają normy, jeśli początek i koniec pobytu obejmują zmianę z uwzględnieniem tolerancji, a powrót nastąpił przed jej końcem. Czas lokalny jest liczony w strefie Europe/Warsaw.
 
@@ -38,7 +39,7 @@ Nieobecność bez wizyty jest wyliczana po zakończeniu planowanej zmiany lub ok
 3. Wybierz osoby oraz retencję. Dla każdej osoby wybierz strefy i ewentualne trackery. Bez wyboru trackera źródłem jest sama encja osoby. Każdej strefie przypisz typ. Jedna instancja obsługuje wszystkich.
 4. Odśwież przeglądarkę. Otwórz **HA Presence Ledger → Ustawienia**. Rozwiń osobę. Wprowadź godziny w formacie `07:00-15:00`. Puste pole oznacza dzień bez planu. Grafik początkowy to 07–15 od poniedziałku do piątku. Zapisz każdą sekcję osobno.
 5. Wybierz **Dodaj dziecko bez trackera**, wpisz imię, wybierz strefę i opiekunów, a następnie zapisz. Panel przypisze opiekunom strefę opieki, jeśli nie jest używana do pracy. Domyślne dni i godziny można zmienić w rozwijanej sekcji.
-6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.2.0` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
+6. Integracja ładuje moduł karty razem z interfejsem HA. Odśwież przeglądarkę po restarcie. Jeśli karta nadal jest niedostępna, dodaj lub zaktualizuj jeden zasób dashboardu typu **Moduł JavaScript** pod adresem `/presence_ledger_assets/ledger.js?v=0.2.2` w **Ustawienia → Pulpity → ⋮ → Zasoby**. Widoczność menu może wymagać zaawansowanego trybu profilu. Odśwież stronę, wybierz **Dodaj kartę → HA Presence Ledger**. Zasób dodaje się raz. Ten sam moduł obsługuje panel i kartę.
 
 Panel i karta wymagają konta administratora. Nie nadawaj tego uprawnienia wyłącznie w celu pokazania karty na wspólnym tablecie. Sensor zbiorczy sygnalizuje niedostępne źródło lub strefę bez nazw osób.
 

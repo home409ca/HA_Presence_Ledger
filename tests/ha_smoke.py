@@ -40,6 +40,20 @@ async def main():
                 {"operation":"read","data":{"from":"2026-01-01","to":"2026-01-31"}},
                 blocking=True,return_response=True)
             assert result["result"]["config"]["people"]["person.demo"]["zones"]=={"zone.biuro":"work"}
+            async def manage(operation, **args):
+                reply=await hass.services.async_call("presence_ledger","manage",
+                    {"operation":operation,"data":args},blocking=True,return_response=True)
+                return reply["result"]
+            day="2026-01-05"
+            key="person.demo|"+day
+            await manage("day",person="person.demo",day=day,plan="07:00-15:00",status="standard",note="Test")
+            for changes,net in [(dict(mode="hours",hours="08:00-16:00"),0),
+                                (dict(mode="remote"),0),(dict(mode="overtime",minutes=75),75),
+                                (dict(mark="declared",replace_edit=True),0)]:
+                query={"from":day,"to":day}
+                old=(await manage("read",**query))["edits"][key]
+                await manage("day",person="person.demo",day=day,previous=old,**changes)
+                assert (await manage("read",**query))["work"][0]["posted"]==net
             hass.states.async_set("person.second","home")
             hass.states.async_set("zone.care","1",{"friendly_name":"Opieka"})
             options=hass.config_entries.options

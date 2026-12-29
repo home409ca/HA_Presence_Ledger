@@ -1,5 +1,18 @@
 # Historia zmian
 
+## 0.2.2
+
+- Ręczny wybór żółtego statusu minionego dnia pracy wymaga wskazania powodu korekty. Zmiana daty porzuca niezapisany podgląd.
+
+## 0.2.1
+
+- Historia obsługuje filtr pojedynczej daty, zmianę statusu pracy, usuwanie pobytu i czyszczenie strefy Dom dla jednej osoby. Etykiety pracy to teraz „Byłem w pracy”, „Urlop” i „Wolne/Święto”.
+
+- Poprawiono edycję dni z indywidualnym grafikiem. Błędy wpisu dnia nie dotyczą teraz nakładania się pobytów.
+- Zastąpienie zapisanej korekty zwykłym statusem wymaga kliknięcia Zapisz. Pozostałe szybkie oznaczenia nadal zapisują się od razu.
+- Praca zdalna jest fioletowa. Inne godziny pracy liczone są co do minuty i oznaczane kolorem żółtym, niebieskim albo jaskrawozielonym zależnie od normy.
+- Test karty w Edge wysyła żądania do silnika Python z tymczasową bazą SQLite.
+
 ## 0.2.0
 
 - **Zmiana nieodwracalna bez kopii zapasowej.** Przy pierwszym uruchomieniu migracja usuwa zwykłe pobyty i ich przypisania. Pozostają praca i opieka.

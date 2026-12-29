@@ -11,12 +11,12 @@ def work_edit(d,person,args,old):
     mode=args["mode"]
     change=dict(mode=mode,previous=old.get("previous",old))
     if "plan" in old:
-        change["plan"]=plan
+        change["plan"]=old["plan"]
     if mode=="overtime":
-        minutes=number(args["minutes"],1,1440)
+        minutes=number(args.get("minutes"),1,1440)
         change.update(status="long",minutes=minutes,note="Nadgodziny")
     elif mode=="hours":
-        hours=args["hours"]
+        hours=args.get("hours")
         start,end=bounds(d,hours)
         check(end>start)
         change.update(hours=hours,note="Inne godziny pracy")
@@ -29,6 +29,13 @@ def work_edit(d,person,args,old):
 def mutate(db,c,op,a,now):
     k=a["person"]
     check(k in c["people"] or k in c["children"] or (op=="purge" and k=="*"))
+    if op=="purge_zone":
+        zone=a.get("zone")
+        check(k in c["people"] and a.get("confirm")=="USUŃ" and isinstance(zone,str) and zone.startswith("zone."))
+        check(db.execute("SELECT 1 FROM visits WHERE person=? AND zone=? AND id=?",
+                         (k,zone,a.get("id"))).fetchone(),"Pobyt zmienił się. Odśwież historię.")
+        db.execute("DELETE FROM visits WHERE person=? AND zone=?",(k,zone))
+        return
     if op=="purge":
         check(a["confirm"]=="USUŃ")
         if k in c["children"] or k=="*":
@@ -62,7 +69,7 @@ def mutate(db,c,op,a,now):
     check(op=="day")
     d=date.fromisoformat(a["day"])
     if "declare" in a or "mark" in a or "mode" in a:
-        check(d<=local(now).date())
+        check(d<=local(now).date(),"Nie można zmieniać przyszłych dni.")
         child=k in c["children"]
         check(child or "work" in c["people"][k]["zones"].values())
         if "mode" in a:
@@ -71,6 +78,8 @@ def mutate(db,c,op,a,now):
         elif "mark" in a:
             check("declare" not in a and a["mark"] in ("declared","partial","absent","off","undo"))
             mark=a["mark"]
+            check(child or mark!="partial" or d==local(now).date(),
+                  "Dla minionego dnia pracy wybierz rodzaj korekty i podaj szczegóły.")
         else:
             check(type(a["declare"]) is bool)
             mark="declared" if a["declare"] else "undo"
@@ -81,6 +90,8 @@ def mutate(db,c,op,a,now):
         original=old.get("previous",old)
         if mark=="edit":
             change=work_edit(d,c["people"][k],a,old)
+        elif old.get("mode") and a.get("replace_edit") is not True:
+            raise ValueError("Ten dzień ma zapisaną korektę. Wybierz nowy status i kliknij Zapisz.")
         elif mark=="undo":
             check("previous" in old)
             change=original
@@ -89,8 +100,8 @@ def mutate(db,c,op,a,now):
                 check(old.get("status")!="declared")
             status="closed" if child and mark=="off" else mark
             change=dict(status=status,note="Ręczna deklaracja",previous=original)
-            if "plan" in original:
-                change["plan"]=original["plan"]
+            if "plan" in old:
+                change["plan"]=old["plan"]
         if change:
             db.execute("INSERT OR REPLACE INTO days VALUES(?,?,?)",(k,str(d),json.dumps(change)))
         else:
@@ -162,7 +173,7 @@ class Ledger:
 
     def request(self,op,a,now):
         c=self.config
-        check(op in ("settings","read","visit","day","purge"))
+        check(op in ("settings","read","visit","day","purge","purge_zone"))
         with transaction(self.path) as db:
             if op=="read":
                 begin=date.fromisoformat(a["from"])

@@ -14,7 +14,7 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  await page.setContent('<body></body>')
  const source=require("fs").readFileSync(path.resolve("custom_components/presence_ledger/ledger.js"),"utf8")
  await page.route("https://ledger.test/**",route=>route.fulfill({contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"},body:source}))
- await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.2.0"})
+ await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js?v=0.2.2"})
  await page.evaluate(()=>customElements.whenDefined("presence-ledger-card"))
  assert.equal(await page.evaluate(()=>document.createElement("presence-ledger-card").setConfig instanceof Function),true)
  await page.addScriptTag({type:"module",url:"https://ledger.test/presence_ledger_assets/ledger.js"})
@@ -147,7 +147,7 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
  },data)
  assert.deepEqual(await card.locator(".line span").allTextContents(),["Anna","17/23 dni","Nadgodziny 1h","Wojtek","11/23 dni","Do odrobienia 2h"])
  assert.equal(await card.locator("nav,header,.row,details").count(),0)
- const expected=["Nieobecność 2 dni","Nieobecność 2 dni i 3h","Do odrobienia 3h","","Nadgodziny 1h"]
+ const expected=["Urlop 2 dni","Urlop 2 dni i 3h","Do odrobienia 3h","","Nadgodziny 1h"]
  assert.deepEqual(data.settlement_cases.map(t=>[t.absences,t.range_balance]),[[2,0],[2,-180],[0,-180],[0,0],[0,60]])
  for(const [i,t] of data.settlement_cases.entries()){
   for(const root of [card,p]){
@@ -170,7 +170,7 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   el.data.work=rows
   el.person=""
  })
- assert.equal(await card.locator(".line span:last-child").first().textContent(),"Nieobecność 2 dni")
+ assert.equal(await card.locator(".line span:last-child").first().textContent(),"Urlop 2 dni")
  await page.setViewportSize({width:320,height:680})
  assert.equal(await card.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth),true)
  await card.locator(".line").first().click()
@@ -229,7 +229,153 @@ const data=JSON.parse(require("fs").readFileSync(process.argv[2],"utf8").replace
   el.draw()
   return Array.from(el.shadowRoot.querySelectorAll(".grid button"),b=>getComputedStyle(b).backgroundColor).slice(0,statuses.length)
  })
- assert.deepEqual(colors,[...Array(5).fill("rgb(180, 230, 198)"),...Array(3).fill("rgb(255, 225, 146)"),"rgb(255, 181, 173)",...Array(5).fill("rgba(0, 0, 0, 0)")])
+ assert.deepEqual(colors,[...Array(2).fill("rgb(180, 230, 198)"),"rgb(163, 255, 18)",...Array(2).fill("rgb(180, 230, 198)"),...Array(3).fill("rgb(255, 225, 146)"),"rgb(255, 181, 173)",...Array(5).fill("rgba(0, 0, 0, 0)")])
+ // Exercise the real Python day endpoint and SQLite, not a hardcoded response.
+ const fs=require("node:fs"),os=require("node:os")
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),"ledger-test-"))
+ const bridge=msg=>JSON.parse(require("node:child_process").execFileSync(process.env.PYTHON||"python3",
+   ["tests/day_bridge.py",path.join(temp,"ledger.sqlite")],{input:JSON.stringify(msg),encoding:"utf8"}))
+ try{
+  await page.exposeFunction("ledgerBridge",bridge)
+  await card.evaluate(el=>{
+   el.hass={states:{},callWS:window.ledgerBridge}
+   el.setConfig({view:"calendar",person:"person.anna"})
+  })
+  const cell=card.locator('.grid button[data-v="person.anna|2026-01-05"]')
+  const check=async status=>card.locator('.grid button.'+status+'[data-v="person.anna|2026-01-05"]').waitFor()
+  const read=()=>bridge({op:"read",args:{from:"2026-01-05",to:"2026-01-05"}})
+  await check("standard")
+  await cell.click()
+  await check("partial")
+  assert.equal(await card.locator("[data-a=saveMark]").count(),0)
+  for(const [mode,end,status,color] of [
+   ["hours","16:00","shift","rgb(145, 202, 255)"],
+   ["hours","15:59","short","rgb(255, 225, 146)"],
+   ["hours","16:01","long","rgb(163, 255, 18)"],
+   ["remote",null,"remote","rgb(211, 175, 255)"],
+   ["overtime",null,"long","rgb(163, 255, 18)"]]){
+   await card.locator("[data-a=editWork]").click()
+   const form=card.locator(".workEdit")
+   await form.locator("[name=mode]").selectOption(mode)
+   if(end){
+    await form.locator("[name=start]").fill("08:00")
+    await form.locator("[name=end]").fill(end)
+   }
+   if(mode==="overtime")await form.locator("[name=duration]").fill("01:15")
+   await form.locator("button[type=submit]").click()
+   await form.waitFor({state:"detached"})
+   await check(status)
+   assert.equal(await cell.evaluate(b=>getComputedStyle(b).backgroundColor),color)
+   const result=read()
+   assert.equal(result.edits["person.anna|2026-01-05"].mode,mode)
+   assert.equal(result.work[0].raw,480)
+   assert.equal(result.visits.length,1)
+  }
+  await cell.click()
+  await check("declared")
+  await card.locator("[data-a=cancelMark]").click()
+  await check("long")
+  for(const status of ["declared","partial","absent","off","declared"]){
+   await cell.click()
+   await check(status)
+   assert.equal(read().work[0].delta,75)
+   assert.equal(await card.locator("[data-a=saveMark]").count(),status==="partial"?0:1)
+  }
+  await card.locator("[data-a=saveMark]").click()
+  await card.locator("[data-a=saveMark]").waitFor({state:"detached"})
+  assert.equal(read().work[0].status,"declared")
+  assert.doesNotMatch(await cell.getAttribute("title"),/deklaracja/i)
+  assert.equal(read().work[0].delta,0)
+  await cell.click()
+  await check("partial")
+  await cell.click()
+  await check("absent")
+  assert.equal(read().work[0].status,"absent")
+  assert.equal(await card.locator("[data-a=saveMark]").count(),0)
+  await card.locator("nav [data-v=history]").click()
+  const date=card.locator("[name=date]")
+  const choose=async (field,value)=>{
+   await field.evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event("change",{bubbles:true}))},value)
+   await page.waitForFunction(()=>{const el=document.querySelector("presence-ledger-card");return !el.busy&&!el.saving})
+  }
+  await card.locator("[name=onlyReview]").check()
+  await choose(date,"2026-01-05")
+  assert.equal(await card.locator("[name=onlyReview]").isChecked(),false)
+  assert.equal(await card.locator("[name=periodSelect]").inputValue(),"today")
+  assert.equal(await card.locator("tr").count(),2)
+  const mark=card.locator("[name=workMark]")
+  for(const [status,label] of [["declared","Byłem w pracy"],["absent","Urlop"],["off","Wolne/Święto"]]){
+   await choose(mark,status)
+   assert.equal(read().work[0].status,status)
+   assert.ok((await card.locator(".historyRow").first().innerText()).includes(label))
+  }
+  await card.locator("[data-a=editWork]").click()
+  await card.locator(".workEdit [name=mode]").selectOption("remote")
+  await card.locator(".workEdit button[type=submit]").click()
+  await card.locator(".workEdit").waitFor({state:"detached"})
+  await choose(mark,"declared")
+  assert.equal(read().work[0].status,"remote")
+  await card.locator("[data-a=saveMark]").click()
+  await card.locator("[data-a=saveMark]").waitFor({state:"detached"})
+  assert.equal(read().work[0].status,"declared")
+  await choose(date,"2026-01-04")
+  assert.equal(await card.locator("tr").count(),4)
+  assert.doesNotMatch(await card.locator("main").innerText(),/2026-01-05/)
+  await choose(card.locator("[name=periodSelect]"),"range")
+  await choose(card.locator("[name=to]"),"2026-01-05")
+  assert.equal(await card.locator("tr").count(),5)
+  await choose(card.locator("[name=from]"),"2026-01-05")
+  assert.equal(await card.locator("tr").count(),2)
+  await choose(card.locator("[name=from]"),"2026-01-04")
+  const openVisits=()=>card.locator("details summary").filter({hasText:"Pobyty"}).click()
+  await openVisits()
+  page.once("dialog",d=>d.dismiss())
+  await card.locator("[data-a=deleteHome]").click()
+  assert.equal(await card.locator("tr").count(),5)
+  page.once("dialog",d=>d.accept())
+  await card.locator("[data-a=deleteVisit]").last().click()
+  await card.locator("tr").nth(4).waitFor({state:"detached"})
+  await openVisits()
+  page.once("dialog",d=>d.accept())
+  await card.locator("[data-a=deleteHome]").click()
+  await card.locator("[data-a=deleteHome]").waitFor({state:"detached"})
+  assert.equal(await card.locator("tr").count(),2)
+  assert.equal(read().visits[0].zone,"zone.praca")
+  await card.locator("nav [data-v=calendar]").click()
+  const saturday=card.locator('.grid button[data-v="person.anna|2026-01-03"]')
+  const saturdayEdit=()=>bridge({op:"read",args:{from:"2026-01-03",to:"2026-01-03"}}).edits["person.anna|2026-01-03"]
+  const clickDay=async locator=>{
+   await locator.click()
+   await card.evaluate(el=>el.writes)
+  }
+  await clickDay(saturday)
+  const prior=saturdayEdit()
+  assert.equal(prior.status,"declared")
+  await clickDay(saturday)
+  assert.match(await saturday.getAttribute("class"),/partial preview/)
+  assert.deepEqual(saturdayEdit(),prior)
+  await card.locator("[data-a=editWork]").click()
+  const past=card.locator(".workEdit")
+  assert.equal(await past.locator("button[type=submit]").isDisabled(),true)
+  await past.locator("[name=mode]").selectOption("hours")
+  await past.locator("[name=start]").fill("09:00")
+  await clickDay(cell)
+  assert.match(await saturday.getAttribute("class"),/declared/)
+  assert.deepEqual(saturdayEdit(),prior)
+  await clickDay(saturday)
+  await clickDay(saturday)
+  assert.equal(saturdayEdit().status,"absent")
+  await clickDay(saturday)
+  await clickDay(saturday)
+  await clickDay(saturday)
+  await card.locator("[data-a=editWork]").click()
+  await past.locator("[name=mode]").selectOption("remote")
+  await past.locator("button[type=submit]").click()
+  await past.waitFor({state:"detached"})
+  assert.equal(saturdayEdit().mode,"remote")
+ }finally{
+  fs.rmSync(temp,{recursive:true,force:true})
+ }
  assert.deepEqual(errors,[])
  console.log("OK: 4 panel tabs, 4 card views, history, yellow day edits and settings")
  }finally{await b.close()}

@@ -70,7 +70,11 @@ def work(day,p,visits,change,previous=""):
         status="extra"
     status = change.get("status") or status
     credit = change.get("credit",credit)
-    if change.get("mode")=="overtime":
+    if change.get("mode")=="hours":
+        # Explicit hours have minute precision, independent of tracker tolerance.
+        credit=(last-first)//60
+        status="short" if credit<norm else "long" if credit>norm else "shift"
+    elif change.get("mode")=="overtime":
         credit=norm+change["minutes"]
     elif change.get("mode")=="remote":
         credit=norm
@@ -87,9 +91,7 @@ def work(day,p,visits,change,previous=""):
     elif status in ("absent","off","leave","sick","holiday","other","remote","trip"):
         delta = 0
     needs = status in ("incomplete","review","missing","partial")
-    partial_shift=bool(plan and first and (first>start+tol*60 or last<end-tol*60)
-                       and not change.get("status"))
-    return dict(day=str(day),plan=plan,partial_shift=partial_shift,first=first,last=last,raw=raw,credit=credit,
+    return dict(day=str(day),plan=plan,first=first,last=last,raw=raw,credit=credit,
                 norm=norm,shift=shift,delta=delta,status=status,review=needs,
                 posted=0 if needs else (delta or 0),note=change.get("note",""),manual=bool(change) and "auto_outside" not in change)
 

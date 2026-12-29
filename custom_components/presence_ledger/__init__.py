@@ -78,7 +78,7 @@ class Runtime:
 
 
 @websocket_api.websocket_command({vol.Required("type"):DOMAIN+"/request",
-                                  vol.Required("op"):vol.In(["read","visit","day","settings","purge"]),
+                                  vol.Required("op"):vol.In(["read","visit","day","settings","purge","purge_zone"]),
                                   vol.Required("args"):dict})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -86,10 +86,13 @@ async def request(hass,connection,msg):
     try:
         result=await hass.data[DOMAIN].call(msg["op"],msg["args"])
     except ValueError as err:
-        connection.send_error(msg["id"],"invalid_data",str(err) if msg["op"]=="settings" else "Sprawdź dane, daty i nakładające się pobyty.")
+        connection.send_error(msg["id"],"invalid_data",str(err) if msg["op"] in ("settings","day","purge_zone") else "Sprawdź dane, daty i nakładające się pobyty.")
         return
     except (TypeError,KeyError,AttributeError,OverflowError,IndexError):
-        connection.send_error(msg["id"],"invalid_data","Sprawdź dane, daty i nakładające się pobyty. Odśwież panel.")
+        reason="Sprawdź dane, daty i nakładające się pobyty. Odśwież panel."
+        if msg["op"]=="day":
+            reason="Nieprawidłowe dane dnia. Sprawdź osobę, datę i rodzaj korekty."
+        connection.send_error(msg["id"],"invalid_data",reason)
         return
     connection.send_result(msg["id"],result)
 
@@ -97,7 +100,7 @@ async def request(hass,connection,msg):
 async def async_setup(hass,config):
     await hass.http.async_register_static_paths([StaticPathConfig(URL,str(Path(__file__).with_name("ledger.js")),False)])
     # Also load the custom elements when Lovelace is opened before the panel.
-    frontend.add_extra_js_url(hass, URL+"?v=0.2.0")
+    frontend.add_extra_js_url(hass, URL+"?v=0.2.2")
     websocket_api.async_register_command(hass,request)
 
     async def service(call):
@@ -123,7 +126,7 @@ async def async_setup_entry(hass,entry):
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL+"?v=0.2.0",require_admin=True)
+        module_url=URL+"?v=0.2.2",require_admin=True)
     run.listen()
     entry.async_on_unload(run.stop_listening)
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))

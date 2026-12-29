@@ -283,6 +283,53 @@ class DbTests(unittest.TestCase):
             self.assertEqual((report["totals"][A]["attended"],report["totals"][A]["planned"]),(1,1))
             self.assertEqual(len(report["visits"]),1)
 
+    def test_scoped_home_removal(self):
+        now=T+80000
+        with transaction(self.path) as db:
+            first=add(db,A,"zone.home","care",T+100,T+200,A)
+            second=add(db,A,"zone.home","care",T+300,T+400,A)
+            other=add(db,B,"zone.home","care",T+100,T+200,B)
+            office=add(db,A,Z,"work",T+25200,T+57600,A)
+        self.l.request("day",dict(person=A,day=str(D),mark="partial"),now)
+        args=dict(person=A,zone="zone.home",id=first,confirm="USUŃ")
+        for bad in [dict(id=other),dict(zone=Z),dict(confirm=""),dict(person="*")]:
+            with self.assertRaises(ValueError):
+                self.l.request("purge_zone",{**args,**bad},now)
+        self.l.request("purge_zone",args,now)
+        with transaction(self.path) as db:
+            self.assertEqual({r[0] for r in db.execute("SELECT id FROM visits")},{office,other})
+            self.assertEqual(db.execute("SELECT count(*) FROM days").fetchone()[0],1)
+
+    def test_confirm_replacement_only_after_edit(self):
+        now=T+80000
+        def read():
+            return Ledger(self.path,CFG).request("read",self.query,now)
+        def write(**kwargs):
+            old=read()["edits"].get(A+"|"+str(D),{})
+            self.l.request("day",dict(person=A,day=str(D),previous=old,**kwargs),now)
+        write(status="standard",plan="06:00-14:00",note="Plan")
+        for mode,options,mark in [("overtime",dict(minutes=90),"declared"),
+                                  ("hours",dict(hours="09:00-17:00"),"absent"),
+                                  ("remote",{},"off")]:
+            write(mark="partial")
+            write(mode=mode,**options)
+            before=read()["edits"]
+            with self.assertRaises(ValueError):
+                write(mark=mark)
+            self.assertEqual(read()["edits"],before)
+            write(mark=mark,replace_edit=True)
+            after=read()["edits"][A+"|"+str(D)]
+            self.assertEqual(after["plan"],"06:00-14:00")
+            self.assertEqual(after["status"],mark)
+            self.assertNotIn("mode",after)
+            self.assertNotIn("hours",after)
+            self.assertNotIn("minutes",after)
+
+    def test_corrected_hours_are_exact(self):
+        for end,status,delta in [("16:59","short",-1),("17:00","shift",0),("17:01","long",1)]:
+            row=work(D,P,[],dict(mode="hours",hours="09:00-"+end))
+            self.assertEqual((row["status"],row["delta"]),(status,delta))
+
     def test_invalid_quick_edit(self):
         for who,args in [(A,dict(mode="overtime",minutes=0)),(A,dict(mode="hours",hours="11:00-11:00")),
                          (A,dict(mode="other")),(B,dict(mode="remote")),("child.a",dict(mode="remote")),
@@ -358,7 +405,7 @@ class DbTests(unittest.TestCase):
                                     ("07:00","12:00","14:00",-180),("07:00","15:30","16:00",-270)]:
             row=work(D,P,[visit(start,"10:00"),visit(back,end)],{})
             self.assertEqual(row["delta"],delta)
-        self.assertTrue(work(D,P,[visit("08:00","16:00")],{})["partial_shift"])
+        self.assertEqual(work(D,P,[visit("08:00","16:00")],{})["status"],"shift")
 
     def test_ongoing_and_weekend(self):
         with transaction(self.path) as db:
@@ -483,6 +530,21 @@ class DbTests(unittest.TestCase):
             self.l.request("day",dict(args,mark="undo",previous=prev),now)
             self.assertNotIn(key+"|"+str(D),read()["edits"])
         self.assertEqual(read()["work"][0]["delta"],-300)
+
+    def test_past_partial_requires_details(self):
+        day=str(D-2*DAY)
+        query={"from":day,"to":day}
+        args=dict(person=A,day=day)
+        self.l.request("day",dict(args,mark="declared"),T)
+        def read():
+            return self.l.request("read",query,T)["edits"][A+"|"+day]
+        old=read()
+        for bad in [dict(mark="partial"),dict(mode=""),dict(mode="overtime",minutes=0)]:
+            with self.assertRaises(ValueError):
+                self.l.request("day",dict(args,previous=old,**bad),T)
+            self.assertEqual(read(),old)
+        self.l.request("day",dict(args,previous=old,mode="remote"),T)
+        self.assertEqual(read()["mode"],"remote")
 
     def test_mark_validation(self):
         for who,d,mark in [(B,D,"off"),(A,D+DAY,"declared"),(A,D,"bad"),(A,D,"undo")]:

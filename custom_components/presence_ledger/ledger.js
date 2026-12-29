@@ -1,7 +1,7 @@
 // Local web components. All business rules and durations come from the server.
 const views={overview:"Pulpit",calendar:"Kalendarz",history:"Historia"}
 const pages={...views,settings:"Ustawienia"}
-const yellow=r=>r&&(r.partial_shift||["short","partial","ongoing","incomplete","review","interrupted"].includes(r.status))
+const yellow=r=>r&&(["short","partial","ongoing","incomplete","review","interrupted"].includes(r.status))
 const viewFor=v=>Object.hasOwn(views,v)||v==="list"?v:["review","work","care","edit"].includes(v)?"history":"overview"
 const themes={auto:"Systemowy",paper:"Papier",night:"Grafit",sage:"Szałwia"}
 const layouts={simple:"Saldo i kalendarz",compact:"Tylko saldo",calendar:"Kalendarz"}
@@ -9,7 +9,9 @@ const layouts={simple:"Saldo i kalendarz",compact:"Tylko saldo",calendar:"Kalend
 const levels={brief:"Skrót",normal:"Standard",detail:"Szczegóły"}
 const preferences={show_metrics:"Obecność i zaliczone godziny",show_details:"Szczegóły dnia i tabele",quick_marks:"Zmieniaj oznaczenie kliknięciem dnia"}
 const toggles=c=>Object.entries(preferences).map(([k,label])=>flag(k,label,c[k]??(k==="quick_marks"))).join("")
-const labels={pending:"Oczekiwanie",partial:"Niepełny dzień",declared:"Ręczna deklaracja",closed:"Placówka zamknięta",extra:"Praca w dniu wolnym",ongoing:"Dzień w toku",remote:"Praca zdalna",trip:"Delegacja",standard:"Pełny dzień",shift:"Przesunięcie",short:"Krótszy",long:"Dłuższy",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
+const labels={pending:"Oczekiwanie",partial:"Niepełny dzień",declared:"Ręczna deklaracja",closed:"Placówka zamknięta",extra:"Praca w dniu wolnym",ongoing:"Dzień w toku",remote:"Praca zdalna",trip:"Delegacja",standard:"Pełny dzień",shift:"Inne godziny pracy",short:"Krótszy",long:"Nadgodziny",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
+const workMarks={declared:"Byłem w pracy",absent:"Urlop",off:"Wolne/Święto"}
+const dayLabel=r=>!r.zone&&workMarks[r.status]||labels[r.status]||r.status
 const kinds={work:"Praca",care:"Opieka"}
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
 const options=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${esc(k)}" ${(Array.isArray(v)?v.includes(k):v===k)?"selected":""}>${esc(t)}</option>`).join("")
@@ -65,8 +67,13 @@ main .grid{gap:5px;max-width:570px;margin:auto;width:100%}
 main .grid button{font-size:13px;min-height:32px;padding:4px 0;border:0;border-radius:7px;background:transparent}
 main .grid .selected{outline:2px solid var(--accent);outline-offset:1px}
 main .grid :disabled{cursor:default}main .grid .future{color:var(--muted);opacity:.62}
-main :is(.grid button,.dot):is(.remote,.standard,.long,.shift,.inferred,.complete,.extra,.manual,.declared){background:#b4e6c6;color:#124c30}
+main :is(.grid button,.dot):is(.standard,.inferred,.complete,.manual,.declared){background:#b4e6c6;color:#124c30}
 main :is(.grid button,.dot):is(.short,.partial,.incomplete,.review,.interrupted,.ongoing){background:#ffe192;color:#5a4000}
+main :is(.grid button,.dot).remote{background:#d3afff;color:#391065}
+main :is(.grid button,.dot):is(.long,.extra){background:#a3ff12;color:#1d4400;font-weight:700}
+main :is(.grid button,.dot).shift{background:#91caff;color:#063566}
+main .grid button.preview{outline:2px dashed var(--ink);outline-offset:1px}
+main .dayEdit button[data-a=saveMark]{background:#006b62;color:white}
 main :is(.grid button,.dot).absent{background:#ffb5ad;color:#791f1a}
 main :is(.grid button,.dot):is(.pending,.missing,.off,.holiday,.closed,.leave,.sick,.trip,.other){background:transparent}
 .legend{display:block;text-align:center}.legend i{margin:0 4px 0 9px}
@@ -176,9 +183,9 @@ class LedgerCard extends HTMLElement{
  static getStubConfig(){return {person:"selector",view:"overview",period:"current_month"}}
  constructor(){super();this.attachShadow({mode:"open"});this.c={};this.view="overview";this.person="";this.day=warsaw().slice(0,10);this.range("current_month")}
  getCardSize(){return Math.ceil((this.shadowRoot.querySelector("main")?.offsetHeight||300)/50)}
- setConfig(c){this.day=warsaw().slice(0,10);this.expanded?.clear();this.focusDays?.clear();this.c={...c};this.editing=null;this.view=viewFor(c.view);this.person=(this.view==="list"||["all","selector",undefined].includes(c.person))?"":c.person;this.range(this.view==="list"?"current_month":c.period);this.fetchData()}
+ setConfig(c){this.onlyReview=false;this.day=warsaw().slice(0,10);this.expanded?.clear();this.focusDays?.clear();this.c={...c};this.draft=null;this.editing=null;this.view=viewFor(c.view);this.person=(this.view==="list"||["all","selector",undefined].includes(c.person))?"":c.person;this.range(this.view==="list"?"current_month":c.period);this.fetchData()}
  set hass(h){this.h=h;if(!this.data&&!this.busy)this.fetchData()}
- connectedCallback(){this.fetchData();this.timer=setInterval(()=>{if(this.view!=="settings"&&!this.editing&&!this.shadowRoot.activeElement){let today=warsaw().slice(0,10);if(this.data?.today!==today&&this.day===this.data?.today){this.day=today;this.range(this.period)}this.fetchData()}},60000)}
+ connectedCallback(){this.fetchData();this.timer=setInterval(()=>{if(this.view!=="settings"&&!this.editing&&!this.saving&&!this.draft&&!this.shadowRoot.activeElement){let today=warsaw().slice(0,10);if(this.data?.today!==today&&this.day===this.data?.today&&this.period!=="range"){this.day=today;this.range(this.period)}this.fetchData()}},60000)}
  disconnectedCallback(){clearInterval(this.timer)}
  range(p="current_month"){
   this.period=p;let d=new Date(this.day)
@@ -208,46 +215,58 @@ class LedgerCard extends HTMLElement{
  who(k){return esc(this.names[k]||k||"—")}
  entities(domain,old=[]){return Object.fromEntries([...new Set([...Object.keys(this.h.states).filter(k=>k.startsWith(domain+".")),...old])].map(k=>[k,this.name(k)+(!this.h.states[k]||["unknown","unavailable"].includes(this.h.states[k].state)?" · niedostępna":"")]))}
  table(head,rows){return rows.length?`<div class="scroll"><table><tr>${head.split("|").map(x=>"<th>"+x+"</th>").join("")}</tr>${rows.map(r=>"<tr>"+r.map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("")}</table></div>`:"<p>Brak wpisów w tym zakresie.</p>"}
- status(k){return `<i class="dot ${esc(k)}"></i>${esc(labels[k]||k)}`}
+ status(r){const k=r.status;return `<i class="dot ${esc(k)}"></i>${esc(dayLabel(r))}`}
  visitTable(rows){
-  return this.table("Osoba|Strefa|Wejście|Wyjście",rows.slice().reverse().map(v=>[this.who(v.person),esc(this.name(v.zone)),warsaw(v.start).replace("T"," "),v.end?warsaw(v.end).replace("T"," "):"—"]))
+  const remove=this.view==="history"
+  const homes=new Map()
+  if(remove)for(const v of rows)if(v.zone==="zone.home"||this.name(v.zone).trim().toLowerCase()==="dom")homes.set(v.person+"|"+v.zone,v)
+  const actions=[...homes.values()].map(v=>btn("deleteHome","Usuń pobyty w Domu · "+(this.names[v.person]||v.person),v.id)).join("")
+  return actions+this.table("Osoba|Strefa|Wejście|Wyjście"+(remove?"|":""),rows.slice().reverse().map(v=>[this.who(v.person),esc(this.name(v.zone)),warsaw(v.start).replace("T"," "),v.end?warsaw(v.end).replace("T"," "):"—",...(remove?[btn("deleteVisit","Usuń",v.id)]:[])]))
  }
  workEditor(r,history=false){
   if(!r||r.zone||r.day>this.data.today||!Object.values(this.cfg.people[r.person]?.zones||{}).includes("work"))return ""
   const key=r.person+"|"+r.day
-  if(!history&&!yellow(r))return ""
-  if(this.editing!==key)return '<div class="dayEdit">'+btn("editWork","Edytuj",key)+'</div>'
-  const old=this.data.edits[key]||{},mode=old.mode||"hours"
+  const draft=this.draft?.key===key?this.draft:null
+  if(draft&&this.editing!==key){
+   return '<div class="dayEdit"><small>'+esc(workMarks[draft.mark]||labels[draft.mark])+'</small>'+
+    (draft.mark==="partial"?btn("editWork","Edytuj",key):btn("saveMark","Zapisz",key))+btn("cancelMark","Anuluj",key)+"</div>"
+  }
+  if(!draft&&!history&&!yellow(r)&&!this.data.edits[key]?.mode)return ""
+  const picker=history?'<select aria-label="Status pracy" data-day="'+esc(key)+'" name="workMark">'+options({"":"Zmień status",...workMarks},"")+'</select>':""
+  if(this.editing!==key)return '<div class="dayEdit">'+picker+btn("editWork","Edytuj",key)+'</div>'
+  const old=this.data.edits[key]||{}
+  const reason=draft?.mark==="partial"&&r.day<this.data.today
+  const mode=reason?"":old.mode||"hours"
   const [start,end]=(old.hours||r.plan||"07:00-15:00").split("-")
   const time=(name,label,value)=>inp(name,label,value,"time")
   return `<form class="workEdit" data-k="${esc(key)}">
    <fieldset><legend>${this.who(r.person)} · ${r.day}</legend>
-   ${sel("mode","Rodzaj",{hours:"Inne godziny pracy",overtime:"Nadgodziny",remote:"Praca zdalna"},mode)}
+   ${sel("mode",reason?"Powód korekty":"Rodzaj",{...(reason?{"":"Wybierz powód"}:{}),hours:"Inne godziny pracy",overtime:"Nadgodziny",remote:"Praca zdalna"},mode)}
    <fieldset data-mode="hours" ${mode==="hours"?"":"hidden disabled"}>
     ${time("start","Od",old.hours||!r.first?start:clock(r.first))}${time("end","Do",old.hours||!r.last?end:clock(r.last))}
    </fieldset>
    <fieldset data-mode="overtime" ${mode==="overtime"?"":"hidden disabled"}>
     ${time("duration","Dodatkowy czas (godz:min)",hm(old.minutes||60).padStart(5,"0"))}
    </fieldset>
-   <button type="submit">Zapisz</button>${btn("cancelEdit","Anuluj")}
+   <button type="submit" ${mode?"":"disabled"}>Zapisz</button>${btn("cancelEdit","Anuluj")}
    </fieldset></form>`
  }
  daily(rows){
   if(!rows.length)return ""
-  return this.table("Dzień|Osoba|Od|Do|Stan",rows.map(r=>[r.day,this.who(r.person),clock(r.first),clock(r.last),this.status(r.partial_shift?"partial":r.status)]))
+  return this.table("Dzień|Osoba|Od|Do|Stan",rows.map(r=>[r.day,this.who(r.person),clock(r.first),clock(r.last),this.status(r)]))
  }
  history(){
   const d=this.data
-  const rows=[...d.work,...d.care].filter(r=>!["pending","off","closed","missing"].includes(r.status)||r.manual)
+  const rows=[...d.work,...d.care].filter(r=>!["pending","off","closed","missing"].includes(r.status)||r.manual||(!r.zone&&this.from===this.to))
    .filter(r=>!this.onlyReview||yellow(r)||r.review).sort((a,b)=>b.day.localeCompare(a.day))
   const items=rows.map(r=>{
    const key=r.person+"|"+r.day
    const edit=d.edits[key]
-   const detail=edit?.mode==="overtime"?"Nadgodziny "+hm(edit.minutes):labels[r.partial_shift?"partial":r.status]||r.status
+   const detail=edit?.mode==="overtime"?"Nadgodziny "+hm(edit.minutes):dayLabel(r)
    const interval=r.first?" · "+clock(r.first)+" – "+clock(r.last):""
    const people=r.zone&&r.driver?" · "+this.who(r.driver)+(r.collector?" / "+this.who(r.collector):""):""
    const action=r.zone?btn("openDay","Kalendarz",key):this.workEditor(r,true)
-   return `<div class="historyRow"><div>${this.who(r.person)} · ${r.zone?"Opieka":"Praca"}<small>${r.day}${interval}${people}</small></div><i class="dot ${esc(r.partial_shift?"partial":r.status)}"></i>${esc(detail)}${action}</div>`
+   return `<div class="historyRow"><div>${this.who(r.person)} · ${r.zone?"Opieka":"Praca"}<small>${r.day}${interval}${people}</small></div><i class="dot ${esc(r.status)}"></i>${esc(detail)}${action}</div>`
   }).join("")
   const visits=this.onlyReview?d.visits.filter(v=>["interrupted","review"].includes(v.quality)):d.visits
   return flag("onlyReview","Do sprawdzenia",this.onlyReview)+(items||"<p>Brak wpisów.</p>")+
@@ -265,7 +284,7 @@ class LedgerCard extends HTMLElement{
   const surplus=minutes>0?`<strong class="overtime">Nadgodziny ${duration}</strong>`:""
   if(days){
    const count=days+(days===1?" dzień":" dni")
-   return `Nieobecność <b class="minus">${count}${minutes<0?" i "+duration:""}</b>`+(surplus?"<br>"+surplus:"")
+   return `Urlop <b class="minus">${count}${minutes<0?" i "+duration:""}</b>`+(surplus?"<br>"+surplus:"")
   }
   if(minutes<0)return `Do odrobienia <b class="minus">${duration}</b>`
   return surplus
@@ -295,10 +314,10 @@ class LedgerCard extends HTMLElement{
    const visible=selected?picked:rows.filter(r=>!child||!["missing","pending","off"].includes(r.status))
    const days=(label,items,kind)=>items?.length?`<div class="dates"><i class="dot ${kind}"></i>${label} <span>${items.map(x=>btn("inspect",x.slice(8)+"."+x.slice(5,7),k+"|"+x)).join("")}</span></div>`:""
    let meta=this.c.show_metrics&&t&&!child?`<div class="metrics"><span>Obecność <b>${hm(t.raw)}</b></span><span>Zaliczone <b>${hm(t.credit)}</b></span></div>`:""
-   if(this.c.show_details&&t)meta+=days(child?"Nieobecności":"Poza pracą",t.absent_dates,"absent")+days("Krócej",t.short_dates,"short")
+   if(this.c.show_details&&t)meta+=days(child?"Nieobecności":"Urlop",t.absent_dates,"absent")+days("Krócej",t.short_dates,"short")
    if(child&&this.c.show_details){
     const last=rows.filter(r=>r.first||r.status==="declared").at(-1)
-    if(last?.status==="declared")meta+="<small>Ostatni pobyt · "+last.day+" · Ręczna deklaracja</small>"
+    if(last?.status==="declared"&&!last.first)meta+="<small>Ostatni pobyt · "+last.day+" · Ręczna deklaracja</small>"
     else if(last)meta+="<small>Ostatni pobyt · "+last.day+"</small><p>Przywiezienie · "+this.who(last.driver)+" "+clock(last.first)+"<br>Odbiór · "+this.who(last.collector)+" "+clock(last.last)+"</p>"
    }
    const grid=this.c.layout==="compact"&&level!=="brief"?"":this.grid(rows,k)
@@ -320,10 +339,12 @@ class LedgerCard extends HTMLElement{
    `<div class="months"><button data-a="prev" aria-label="Poprzedni miesiąc">‹</button><b>${title}</b><button data-a="next" aria-label="Następny miesiąc" ${month>=current?"disabled":""}>›</button></div>`:""
   const quick=this.c.quick_marks!==false&&!!(this.cfg.children[key]||Object.values(this.cfg.people[key]?.zones||{}).includes("work"))
   return '<div class="monthGrid">'+arrows+'<div class="grid">'+["Pn","Wt","Śr","Cz","Pt","So","Nd"].map(x=>"<small>"+x+"</small>").join("")+"<span></span>".repeat(days[0].weekday)+days.map(x=>{
-   const r=lookup.get(x.day),status=r?.partial_shift?"partial":r?.status||"future"
-   const text=x.day+" · "+(labels[status]||"")+(r?.raw?" · "+hm(r.raw):"")
+   const r=lookup.get(x.day),preview=this.draft?.key===key+"|"+x.day?this.draft.mark:null
+   const status=preview||(r?.status||"future")
+   const measured=this.data.edits[key+"|"+x.day]?.mode?r?.credit:r?.raw
+   const text=x.day+" · "+(status==="future"?"":dayLabel({...r,status}))+(measured?" · "+hm(measured):"")+(preview?" · Niezapisane":"")
    const cycle=quick&&r&&x.day<=this.data.today
-   return `<button ${x.day>this.data.today?"disabled":""} data-a="${cycle?"cycle":"inspect"}" data-v="${esc(key)}|${x.day}" class="${status} ${x.day===((["list","overview"].includes(this.view))?this.focusDays?.get(key):this.day)?"selected":""}" aria-label="${esc(text)}" title="${esc(text)}${cycle?" · Kliknij, aby zmienić oznaczenie":""}">${Number(x.day.slice(-2))}</button>`
+   return `<button ${x.day>this.data.today?"disabled":""} data-a="${cycle?"cycle":"inspect"}" data-v="${esc(key)}|${x.day}" class="${status} ${preview?"preview":""} ${x.day===((["list","overview"].includes(this.view))?this.focusDays?.get(key):this.day)?"selected":""}" aria-label="${esc(text)}" title="${esc(text)}${cycle?" · Kliknij, aby zmienić oznaczenie":""}">${Number(x.day.slice(-2))}</button>`
   }).join("")+'</div></div>'
  }
  calendar(){
@@ -362,7 +383,7 @@ class LedgerCard extends HTMLElement{
    s+=inp("min","Minimum (min)",r.min,"number")+inp("max","Maksimum (min)",r.max,"number")+inp("return","Powrót (min)",r.return,"number")+inp("drop","Przyjazd od-do",r.drop)+inp("pick","Odbiór od-do",r.pick)+'</details><button type="submit">Zapisz opiekę</button></form></details>'
   }
   s+='<details class="displaySettings"><summary>Wygląd i obsługa</summary><div class="row">'+sel("theme","Motyw",themes,this.c.theme||"auto")+sel("level","Szczegółowość",levels,this.c.level||"brief")+sel("layout","Układ pulpitu",layouts,this.c.layout||"simple")+toggles(this.c)+'</div></details>'
-  s+='<details><summary>Zaawansowane · 0.2.0</summary><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></details>'
+  s+='<details><summary>Zaawansowane · 0.2.1</summary><form id="global">'+sel("retention","Retencja w miesiącach",{"0":"Bez limitu",3:3,6:6,12:12,24:24,36:36},String(c.retention))+inp("delay","Stabilizacja (s)",c.delay,"number")+inp("gap","Przerwa sygnału (min)",c.gap,"number")+'<button type="submit">Zapisz</button></form></details>'
   return s+'<details><summary>Usuwanie historii</summary><form id="purge">'+sel("target","Zakres",{"":"Wybierz",...this.names,"*":"Cała historia"},"")+inp("confirm","Wpisz USUŃ")+'<button type="submit">Usuń historię</button></form></details>'
  }
  draw(){
@@ -379,7 +400,7 @@ class LedgerCard extends HTMLElement{
   let controls=chooser&&this.view!=="settings"?sel("who","Osoba",{"":"Wszyscy",...this.names},this.person):""
   if(show("show_range")&&this.view!=="settings"){
    controls+=list?inp("month","Miesiąc",this.day.slice(0,7),"month"):
-    inp("date","Dzień",this.day,"date")+sel("periodSelect","Okres",{...periods,range:"Zakres"},this.period)+(this.period==="range"?inp("from","Od",this.from,"date")+inp("to","Do",this.to,"date"):"")
+    (this.period==="range"?"":inp("date","Dzień",this.day,"date"))+sel("periodSelect","Okres",{...periods,today:"Dzień",range:"Zakres"},this.period)+(this.period==="range"?inp("from","Od",this.from,"date")+inp("to","Do",this.to,"date"):"")
    if(this.view==="overview")controls+=sel("level","Widok",levels,this.c.level||"brief")
   }
   root.innerHTML=css+(this.full?'<div class="panel">':'<ha-card>')+'<main>'+
@@ -402,13 +423,27 @@ class LedgerCard extends HTMLElement{
    if(!b)return
    const {a,v}=b.dataset
    const run=()=>this.action(a,v)
-   if(a==="cycle"){
+   if(a==="cycle"||a==="saveMark"||a==="cancelMark"){
     this.writes=(this.writes||Promise.resolve()).then(run).catch(err=>this.error(err))
    }else run().catch(err=>this.error(err))
   },opt)
   root.addEventListener('change',e=>{let t=e.target
    if(t.name==="mode"){
+    t.form.querySelector("button[type=submit]").disabled=!t.value
     for(const field of t.form.querySelectorAll("[data-mode]"))field.hidden=field.disabled=field.dataset.mode!==t.value
+    return
+   }
+   if(t.form?.classList.contains("workEdit"))return
+   this.draft=null
+   if(t.name==="workMark"&&t.value){
+    const key=t.dataset.day,mark=t.value,previous=this.data.edits[key]||{}
+    t.value=""
+    if(this.busy||this.saving)return
+    this.editing=null
+    if(previous.mode){this.draft={key,mark,previous};this.draw();return}
+    const [person,day]=key.split("|")
+    this.saving=true
+    this.api("day",{person,day,mark,previous}).then(()=>this.fetchData()).catch(err=>this.error(err)).finally(()=>{this.saving=false})
     return
    }
    if(t.name==="onlyReview"){this.onlyReview=t.checked;this.editing=null;this.draw();return}
@@ -428,9 +463,13 @@ class LedgerCard extends HTMLElement{
    if(t.name==="who"){this.calendarKey=null;this.person=t.value;this.uid=null}
    this.focusDays?.clear()
    if(t.name==="month"&&t.value){if(t.value>this.data.today.slice(0,7)){t.value=this.day.slice(0,7);return}this.day=t.value+"-01";this.range("current_month")}
-   if(t.name==="date"&&t.value){if(t.max&&t.value>t.max){t.value=this.day;return}this.day=t.value;this.range(this.period==="range"?"current_month":this.period)}
+   if(t.name==="date"&&t.value){if(this.view==="history")this.onlyReview=false;if(t.max&&t.value>t.max){t.value=this.day;return}this.day=t.value;this.range(this.view==="history"?"today":this.period)}
    if(t.name==="periodSelect"){if(t.value==="range")this.period="range";else this.range(t.value)}
-   if(["from","to"].includes(t.name))this[t.name]=t.value
+   if(["from","to"].includes(t.name)){
+    const from=main.querySelector("[name=from]").value,to=main.querySelector("[name=to]").value
+    if(!from||!to||from>to||Date.parse(to)-Date.parse(from)>366*86400000){this.error({message:"Wybierz prawidłowy okres do 367 dni"});return}
+    this.from=from;this.to=to;this.day=from
+   }
    if(this.from>this.to||Date.parse(this.to)-Date.parse(this.from)>366*86400000){this.error({message:"Wybierz prawidłowy okres do 367 dni"});return}
    this.fetchData()},opt)
   root.addEventListener('submit',e=>{e.preventDefault();this.submit(e.target).catch(err=>this.error(err))},opt)
@@ -438,6 +477,34 @@ class LedgerCard extends HTMLElement{
  error(e){let out=this.shadowRoot.querySelector('[role=status]');out.className="error";out.textContent=e.message||"Nie udało się zapisać";out.scrollIntoView({block:"nearest"})}
  async action(a,v){
   this.notice=""
+  if(this.saving)return
+  if(a==="deleteVisit"||a==="deleteHome"){
+   const visit=this.data.visits.find(x=>x.id===v)
+   if(!visit)return
+   const {person,zone,id,end}=visit,all=a==="deleteHome"
+   const scope=all?"wszystkie pobyty, również poza wybranym zakresem":"pobyt od "+warsaw(visit.start).replace("T"," ")+(end?" do "+warsaw(end).replace("T"," "):" (otwarty)")
+   if(!confirm("Usunąć "+scope+"?\n"+(this.names[person]||person)+" · "+this.name(zone)+" ("+zone+")\nAktywna strefa może rejestrować kolejne pobyty."))return
+   this.saving=true
+   try{
+    await this.api(all?"purge_zone":"visit",{person,zone,id,original_end:end,delete:true,confirm:"USUŃ"})
+    await this.fetchData()
+   }finally{this.saving=false}
+   return
+  }
+  if(a==="saveMark"){
+   const draft=this.draft
+   if(!draft||draft.key!==v||draft.mark==="partial")return
+   const [person,day]=v.split("|")
+   this.saving=true
+   try{
+    await this.api("day",{person,day,mark:draft.mark,previous:draft.previous,replace_edit:true})
+    this.draft=null
+    await this.fetchData()
+   }finally{this.saving=false}
+   return
+  }
+  if(!["cycle","editWork"].includes(a)||this.draft?.key!==v)this.draft=null
+  if(a==="cancelMark"){this.draw();return}
   if(a==="editWork"){this.editing=v;this.draw();return}
   this.editing=null
   if(a==="cancelEdit"){this.draw();return}
@@ -450,7 +517,6 @@ class LedgerCard extends HTMLElement{
    return this.fetchData()
   }
   if(a==="cycle"){
-   if(this.saving)return
    this.saving=true
    try{
     const [person,day]=v.split("|")
@@ -459,22 +525,34 @@ class LedgerCard extends HTMLElement{
     const row=[...this.data.work,...this.data.care].find(r=>r.person===person&&r.day===day)
     const selected=this.view==="calendar"?this.calendarKey===person&&this.day===day:this.focusDays?.get(person)===day
     if(!row)return
+    if(!row.zone&&previous.mode&&(selected||!yellow(row))){
+     const next={declared:"partial",partial:"absent",absent:"off",off:"declared"}
+     const mark=next[this.draft?.mark]||"declared"
+     this.draft={key:v,mark,previous:this.draft?.previous||previous}
+     if(this.view==="calendar"){this.day=day;this.calendarKey=person}
+     else{this.focusDays??=new Map();this.focusDays.set(person,day)}
+     this.draw()
+     return
+    }
     if(!row.zone&&yellow(row)&&!selected){
      if(this.view==="calendar"){this.day=day;this.calendarKey=person}
      else{this.focusDays??=new Map();this.focusDays.set(person,day)}
      this.draw()
      return
     }
-    const next={declared:"partial",partial:"absent",absent:"off",remote:"partial",long:"partial"}
-    const mark=yellow(row)&&selected?"absent":(previous.previous&&next[previous.status])||"declared"
-    await this.api("day",{person,day,mark,previous})
+    const next={declared:"partial",partial:"absent",absent:"off",remote:"partial",long:"partial",standard:"partial",shift:"partial",extra:"partial"}
+    const mark=this.draft?.mark==="partial"||yellow(row)&&selected?"absent":next[previous.status||row.status]||"declared"
+    const preview=!row.zone&&day<this.data.today&&mark==="partial"
+    this.draft=preview?{key:v,mark,previous}:null
+    if(!preview)await this.api("day",{person,day,mark,previous})
     if(this.view==="calendar"){this.day=day;this.calendarKey=person}
     else{this.focusDays??=new Map();this.focusDays.set(person,day)}
-    await this.fetchData()
+    if(preview)this.draw()
+    else await this.fetchData()
    }finally{this.saving=false}
    return
   }
-  if(a==="page"){this.view=v;if(v==="calendar"||v==="list")this.range("current_month")}
+  if(a==="page"){if(v==="history")this.onlyReview=false;this.view=v;if(v==="calendar"||v==="list")this.range("current_month")}
   if(a==="openDay"){[this.calendarKey,this.day]=v.split("|");this.view="calendar";this.range("current_month")}
   if(a==="expand"){
    this.expanded??=new Map()
@@ -508,6 +586,7 @@ class LedgerCard extends HTMLElement{
   if(f.classList.contains("workEdit")){
    const [person,day]=k.split("|")
    const args={person,day,mode:a.mode,previous:this.data.edits[k]||{}}
+   if(!a.mode)throw Error("Wybierz powód korekty.")
    if(a.mode==="hours"){
     if(!a.start||!a.end||a.start===a.end)throw Error("Podaj różne godziny rozpoczęcia i zakończenia.")
     args.hours=a.start+"-"+a.end
@@ -516,10 +595,11 @@ class LedgerCard extends HTMLElement{
     args.minutes=h*60+m
     if(!args.minutes)throw Error("Podaj czas nadgodzin.")
    }
-   await this.api("day",args)
+   if(this.saving)return
+   this.saving=true
+   try{await this.api("day",args)}finally{this.saving=false}
    this.editing=null
-   this.focusDays?.delete(person)
-   this.calendarKey=null
+   this.draft=null
    return this.fetchData()
   }
   else if(f.id==="purge"){if(!a.target||a.confirm!=="USUŃ"||!confirm("Trwale usunąć historię wybranego zakresu?"))return;await this.api("purge",{person:a.target,confirm:a.confirm})}
