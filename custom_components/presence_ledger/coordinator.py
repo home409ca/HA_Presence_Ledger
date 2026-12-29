@@ -173,6 +173,9 @@ class Ledger:
 
     def request(self,op,a,now):
         c=self.config
+        if op=="work_edit":
+            check(a.get("mode") in ("hours","remote","overtime"),"Wybierz rodzaj korekty.")
+            op="day"
         check(op in ("settings","read","visit","day","purge","purge_zone"))
         with transaction(self.path) as db:
             if op=="read":
@@ -181,7 +184,7 @@ class Ledger:
                 check(0<=(finish-begin).days<=366,"Wybierz zakres do 367 dni")
                 result=report(db,c,begin,finish,now,a.get("person"),a.get("zone"),a.get("kind"))
 
-                result.update(config=c,today=str(local(now).date()),now=now)
+                result.update(work_edit_api=1,config=c,today=str(local(now).date()),now=now)
                 return result
             if op=="settings":
                 new=validate(a["config"],allow_empty=not c["people"])
@@ -197,6 +200,8 @@ class Ledger:
                 mutate(db,c,op,a,now)
         if op=="settings":
             self.config=new
+        if op=="day":
+            return True
         self.pending.clear()
         self.last_states=None
         return True

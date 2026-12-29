@@ -531,6 +531,17 @@ class DbTests(unittest.TestCase):
             self.assertNotIn(key+"|"+str(D),read()["edits"])
         self.assertEqual(read()["work"][0]["delta"],-300)
 
+    def test_work_edit_endpoint(self):
+        now=T+80000
+        edits={}
+        self.assertEqual(self.l.request("read",self.query,now)["work_edit_api"],1)
+        for args in [dict(mode="hours",hours="08:00-14:00"),dict(mode="remote"),dict(mode="overtime",minutes=63)]:
+            self.l.request("work_edit",dict(person=A,day=str(D),previous=edits,**args),now)
+            edits=self.l.request("read",self.query,now)["edits"][A+"|"+str(D)]
+            self.assertEqual(edits["mode"],args["mode"])
+        with self.assertRaises(ValueError):
+            self.l.request("work_edit",dict(person=A,day=str(D),mark="off"),now)
+
     def test_past_partial_requires_details(self):
         day=str(D-2*DAY)
         query={"from":day,"to":day}

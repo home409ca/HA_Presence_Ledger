@@ -16,5 +16,5 @@ if fresh:
     ledger.request("day", dict(person=A, day=str(D), plan="07:00-15:00",
                                status="standard", note="Plan"), now)
 msg = json.load(sys.stdin.buffer)
-assert msg["op"] in ("read", "day", "purge_zone", "visit")
+assert msg["op"] in ("read", "work_edit", "day", "purge_zone", "visit")
 print(json.dumps(ledger.request(msg["op"], msg["args"], now)))

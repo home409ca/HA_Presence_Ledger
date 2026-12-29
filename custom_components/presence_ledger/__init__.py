@@ -1,5 +1,6 @@
 """Home Assistant adapter. Never persist coordinates."""
 import asyncio
+import logging
 from datetime import timedelta
 from pathlib import Path
 import time
@@ -72,13 +73,13 @@ class Runtime:
                 self.listen()
             if op=="read":
                 result["states"]=self.states
-        if op!="read":
+        if op not in ("read","day","work_edit"):
             await self.refresh(force=True)
         return result
 
 
 @websocket_api.websocket_command({vol.Required("type"):DOMAIN+"/request",
-                                  vol.Required("op"):vol.In(["read","visit","day","settings","purge","purge_zone"]),
+                                  vol.Required("op"):vol.In(["read","visit","day","work_edit","settings","purge","purge_zone"]),
                                   vol.Required("args"):dict})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -86,13 +87,14 @@ async def request(hass,connection,msg):
     try:
         result=await hass.data[DOMAIN].call(msg["op"],msg["args"])
     except ValueError as err:
-        connection.send_error(msg["id"],"invalid_data",str(err) if msg["op"] in ("settings","day","purge_zone") else "Sprawdź dane, daty i nakładające się pobyty.")
+        connection.send_error(msg["id"],"invalid_data",str(err))
         return
-    except (TypeError,KeyError,AttributeError,OverflowError,IndexError):
-        reason="Sprawdź dane, daty i nakładające się pobyty. Odśwież panel."
-        if msg["op"]=="day":
-            reason="Nieprawidłowe dane dnia. Sprawdź osobę, datę i rodzaj korekty."
-        connection.send_error(msg["id"],"invalid_data",reason)
+    except (TypeError,KeyError,AttributeError,OverflowError,IndexError) as err:
+        logging.getLogger(__name__).exception("Presence Ledger request failed (%s)",msg["op"])
+        label={"day":"Zapis dnia","work_edit":"Korekta pracy","read":"Odczyt historii",
+               "visit":"Zmiana pobytu"}.get(msg["op"],"Zmiana danych")
+        connection.send_error(msg["id"],"invalid_data",
+                              f"{label} nie powiodła się ({type(err).__name__}). Sprawdź dziennik HA.")
         return
     connection.send_result(msg["id"],result)
 
@@ -100,7 +102,7 @@ async def request(hass,connection,msg):
 async def async_setup(hass,config):
     await hass.http.async_register_static_paths([StaticPathConfig(URL,str(Path(__file__).with_name("ledger.js")),False)])
     # Also load the custom elements when Lovelace is opened before the panel.
-    frontend.add_extra_js_url(hass, URL+"?v=0.2.2")
+    frontend.add_extra_js_url(hass, URL+"?v=0.2.3")
     websocket_api.async_register_command(hass,request)
 
     async def service(call):
@@ -126,7 +128,7 @@ async def async_setup_entry(hass,entry):
     entry.runtime_data=hass.data[DOMAIN]=run
     await panel_custom.async_register_panel(hass,webcomponent_name="presence-ledger-panel",
         frontend_url_path=PANEL,sidebar_title=entry.title,sidebar_icon="mdi:calendar-clock",
-        module_url=URL+"?v=0.2.2",require_admin=True)
+        module_url=URL+"?v=0.2.3",require_admin=True)
     run.listen()
     entry.async_on_unload(run.stop_listening)
     entry.async_on_unload(async_track_time_interval(hass,run.refresh,timedelta(seconds=15)))

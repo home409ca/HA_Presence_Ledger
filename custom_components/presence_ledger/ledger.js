@@ -10,6 +10,7 @@ const levels={brief:"Skrót",normal:"Standard",detail:"Szczegóły"}
 const preferences={show_metrics:"Obecność i zaliczone godziny",show_details:"Szczegóły dnia i tabele",quick_marks:"Zmieniaj oznaczenie kliknięciem dnia"}
 const toggles=c=>Object.entries(preferences).map(([k,label])=>flag(k,label,c[k]??(k==="quick_marks"))).join("")
 const labels={pending:"Oczekiwanie",partial:"Niepełny dzień",declared:"Ręczna deklaracja",closed:"Placówka zamknięta",extra:"Praca w dniu wolnym",ongoing:"Dzień w toku",remote:"Praca zdalna",trip:"Delegacja",standard:"Pełny dzień",shift:"Inne godziny pracy",short:"Krótszy",long:"Nadgodziny",off:"Wolne",holiday:"Święto",leave:"Urlop",sick:"Chorobowe",other:"Inne",absent:"Nieobecność",missing:"Brak danych",review:"Do sprawdzenia",incomplete:"Niekompletny",complete:"Potwierdzony",manual:"Ręczny",inferred:"Wnioskowany",interrupted:"Przerwany",open:"W toku",care:"Opieka",work:"Praca"}
+const corrections={hours:"Inne godziny pracy",remote:"Praca zdalna",overtime:"Nadgodziny"}
 const workMarks={declared:"Byłem w pracy",absent:"Urlop",off:"Wolne/Święto"}
 const dayLabel=r=>!r.zone&&workMarks[r.status]||labels[r.status]||r.status
 const kinds={work:"Praca",care:"Opieka"}
@@ -232,16 +233,16 @@ class LedgerCard extends HTMLElement{
     (draft.mark==="partial"?btn("editWork","Edytuj",key):btn("saveMark","Zapisz",key))+btn("cancelMark","Anuluj",key)+"</div>"
   }
   if(!draft&&!history&&!yellow(r)&&!this.data.edits[key]?.mode)return ""
-  const picker=history?'<select aria-label="Status pracy" data-day="'+esc(key)+'" name="workMark">'+options({"":"Zmień status",...workMarks},"")+'</select>':""
-  if(this.editing!==key)return '<div class="dayEdit">'+picker+btn("editWork","Edytuj",key)+'</div>'
+  const picker=history?'<select aria-label="Status pracy" data-day="'+esc(key)+'" name="workMark">'+options({"":"Zmień status",...workMarks,...corrections},this.editing===key?this.historyMode:"")+'</select>':""
+  if(this.editing!==key)return '<div class="dayEdit">'+(history?picker:btn("editWork","Edytuj",key))+'</div>'
   const old=this.data.edits[key]||{}
   const reason=draft?.mark==="partial"&&r.day<this.data.today
-  const mode=reason?"":old.mode||"hours"
+  const mode=history?this.historyMode:reason?"":old.mode||"hours"
   const [start,end]=(old.hours||r.plan||"07:00-15:00").split("-")
   const time=(name,label,value)=>inp(name,label,value,"time")
   return `<form class="workEdit" data-k="${esc(key)}">
    <fieldset><legend>${this.who(r.person)} · ${r.day}</legend>
-   ${sel("mode",reason?"Powód korekty":"Rodzaj",{...(reason?{"":"Wybierz powód"}:{}),hours:"Inne godziny pracy",overtime:"Nadgodziny",remote:"Praca zdalna"},mode)}
+   ${history?picker:sel("mode",reason?"Powód korekty":"Rodzaj",{...(reason?{"":"Wybierz powód"}:{}),hours:"Inne godziny pracy",overtime:"Nadgodziny",remote:"Praca zdalna"},mode)}
    <fieldset data-mode="hours" ${mode==="hours"?"":"hidden disabled"}>
     ${time("start","Od",old.hours||!r.first?start:clock(r.first))}${time("end","Do",old.hours||!r.last?end:clock(r.last))}
    </fieldset>
@@ -427,19 +428,26 @@ class LedgerCard extends HTMLElement{
     this.writes=(this.writes||Promise.resolve()).then(run).catch(err=>this.error(err))
    }else run().catch(err=>this.error(err))
   },opt)
-  root.addEventListener('change',e=>{let t=e.target
+  root.addEventListener('change',async e=>{let t=e.target
    if(t.name==="mode"){
     t.form.querySelector("button[type=submit]").disabled=!t.value
     for(const field of t.form.querySelectorAll("[data-mode]"))field.hidden=field.disabled=field.dataset.mode!==t.value
     return
    }
-   if(t.form?.classList.contains("workEdit"))return
+   if(t.name!=="workMark"&&t.form?.classList.contains("workEdit"))return
+   if(this.draft?.mark==="partial"){
+    if(this.saving)return
+    try{await this.clearPreview()}catch(err){this.error(err);return}
+   }
    this.draft=null
    if(t.name==="workMark"&&t.value){
     const key=t.dataset.day,mark=t.value,previous=this.data.edits[key]||{}
     t.value=""
     if(this.busy||this.saving)return
     this.editing=null
+    if(Object.hasOwn(corrections,mark)){
+     this.editing=key;this.historyMode=mark;this.draw();return
+    }
     if(previous.mode){this.draft={key,mark,previous};this.draw();return}
     const [person,day]=key.split("|")
     this.saving=true
@@ -475,9 +483,21 @@ class LedgerCard extends HTMLElement{
   root.addEventListener('submit',e=>{e.preventDefault();this.submit(e.target).catch(err=>this.error(err))},opt)
  }
  error(e){let out=this.shadowRoot.querySelector('[role=status]');out.className="error";out.textContent=e.message||"Nie udało się zapisać";out.scrollIntoView({block:"nearest"})}
+ async clearPreview(){
+  const draft=this.draft
+  if(draft?.mark!=="partial"||draft.previous.mode)return
+  const [person,day]=draft.key.split("|")
+  this.saving=true
+  try{
+   await this.api("day",{person,day,mark:"off",previous:draft.previous})
+   this.draft=null;this.editing=null
+   await this.fetchData()
+  }finally{this.saving=false}
+ }
  async action(a,v){
   this.notice=""
   if(this.saving)return
+  if(this.draft?.mark==="partial"&&!(["cycle","editWork"].includes(a)&&this.draft.key===v))await this.clearPreview()
   if(a==="deleteVisit"||a==="deleteHome"){
    const visit=this.data.visits.find(x=>x.id===v)
    if(!visit)return
@@ -585,6 +605,8 @@ class LedgerCard extends HTMLElement{
   }
   if(f.classList.contains("workEdit")){
    const [person,day]=k.split("|")
+   if(this.data.work_edit_api!==1)throw Error("Serwer nie obsługuje korekt tej karty. Zaktualizuj cały katalog presence_ledger do wersji 0.2.3, uruchom ponownie Home Assistant i odśwież stronę.")
+   a.mode=a.workMark||a.mode
    const args={person,day,mode:a.mode,previous:this.data.edits[k]||{}}
    if(!a.mode)throw Error("Wybierz powód korekty.")
    if(a.mode==="hours"){
@@ -597,7 +619,7 @@ class LedgerCard extends HTMLElement{
    }
    if(this.saving)return
    this.saving=true
-   try{await this.api("day",args)}finally{this.saving=false}
+   try{await this.api("work_edit",args)}finally{this.saving=false}
    this.editing=null
    this.draft=null
    return this.fetchData()

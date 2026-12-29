@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.2.3
+
+- W Historii jedna lista łączy statusy i korekty. Pola czasu pojawiają się tylko przy innych godzinach i nadgodzinach.
+- Porzucenie żółtego podglądu minionego dnia ustawia Wolne/Święto, z zachowaniem ochrony zatwierdzonych korekt.
+- Karta sprawdza obsługę korekt przez serwer. Korekty pracy mają osobną operację WebSocket i nie uruchamiają ponownego pomiaru pobytów. Zaktualizuj cały katalog integracji i uruchom ponownie HA.
+
 ## 0.2.2
 
 - Ręczny wybór żółtego statusu minionego dnia pracy wymaga wskazania powodu korekty. Zmiana daty porzuca niezapisany podgląd.
